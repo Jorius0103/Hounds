@@ -7,6 +7,7 @@ import {
   TACTICAL_MAP_PRESETS,
   TacticalMarker,
   TacticalRulerPreview,
+  TacticalMapPing,
   TacticalProp,
   TacticalFogMask,
   TacticalFogOp,
@@ -120,6 +121,7 @@ interface TacticalMapWorkspaceProps {
   isLogCollapsed?: boolean;
   onToggleLogCollapse?: () => void;
   onBroadcastRulerPreview?: (preview: TacticalRulerPreview) => void;
+  onBroadcastMapPing?: (ping: TacticalMapPing) => void;
   localClientId?: string;
 }
 
@@ -144,6 +146,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
   isLogCollapsed,
   onToggleLogCollapse,
   onBroadcastRulerPreview,
+  onBroadcastMapPing,
   localClientId,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -469,6 +472,80 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
       clearInterval(cleanupTimer);
     };
   }, [localClientId]);
+
+  // Pings efêmeros de localização no mapa (duplo clique de qualquer usuário — visível para todos)
+  const [activePings, setActivePings] = useState<TacticalMapPing[]>([]);
+  const seenPingIdsRef = useRef<Set<string>>(new Set());
+
+  const pushMapPing = useCallback((ping: TacticalMapPing) => {
+    if (!ping || !ping.id) return;
+    if (seenPingIdsRef.current.has(ping.id)) return;
+    seenPingIdsRef.current.add(ping.id);
+    setActivePings((prev) => [...prev.slice(-11), ping]);
+    setTimeout(() => {
+      setActivePings((prev) => prev.filter((p) => p.id !== ping.id));
+      seenPingIdsRef.current.delete(ping.id);
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    const handleRemotePing = (e: Event) => {
+      const ping = (e as CustomEvent<TacticalMapPing>).detail;
+      if (!ping || !ping.id) return;
+      if (localClientId && ping.clientId === localClientId) return;
+      pushMapPing(ping);
+    };
+    window.addEventListener('hounds_map_ping', handleRemotePing);
+    return () => {
+      window.removeEventListener('hounds_map_ping', handleRemotePing);
+    };
+  }, [localClientId, pushMapPing]);
+
+  const getPingColorForAuthor = useCallback((authorName: string, master: boolean) => {
+    if (master) return '#f59e0b';
+    const palette = ['#38bdf8', '#10b981', '#a855f7', '#f43f5e', '#22d3ee', '#fb923c'];
+    let hash = 0;
+    for (let i = 0; i < authorName.length; i++) {
+      hash = (hash * 31 + authorName.charCodeAt(i)) >>> 0;
+    }
+    return palette[hash % palette.length];
+  }, []);
+
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.closest('button') ||
+        target.closest('input') ||
+        target.closest('textarea') ||
+        target.closest('select') ||
+        target.closest('#tactical-top-toolbar-container') ||
+        target.closest('#tactical-gm-note-card') ||
+        target.closest('#tactical-map-pin-card') ||
+        target.closest('#tactical-map-pins') ||
+        target.closest('#tactical-gm-notes') ||
+        target.closest('[role="dialog"]') ||
+        target.closest('.modal-content'))
+    ) {
+      return;
+    }
+    if (activeTool === 'fog' || activeTool === 'pin') return;
+    const p = clientToMapCoords(e.clientX, e.clientY);
+    const relX = Math.round(p.x - mapX);
+    const relY = Math.round(p.y - mapY);
+    const authorName = effectiveUser?.name || (isMaster ? 'Mestre' : 'Jogador');
+    const ping: TacticalMapPing = {
+      id: `ping-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      x: relX,
+      y: relY,
+      color: getPingColorForAuthor(authorName, isMaster),
+      authorName,
+      clientId: localClientId || 'local',
+      timestamp: Date.now(),
+    };
+    pushMapPing(ping);
+    onBroadcastMapPing?.(ping);
+  };
 
   // Limpa prévia remota caso a janela perca foco no meio de uma medição instantânea
   useEffect(() => {
@@ -2385,6 +2462,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
     <div
       ref={containerRef}
       onMouseDown={handleMouseDown}
+      onDoubleClick={handleCanvasDoubleClick}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
@@ -4317,6 +4395,99 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
                           fill="#f8fafc"
                         >
                           {displayTitle}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* PINGS EFÊMEROS DE LOCALIZAÇÃO (DUPLO CLIQUE — VISÍVEL PARA TODOS EM TEMPO REAL) */}
+          {activePings.length > 0 && (
+            <g id="tactical-map-pings" pointerEvents="none">
+              <style>{`
+                @keyframes houndsPingRing {
+                  0% { transform: scale(0.15); opacity: 0.95; }
+                  100% { transform: scale(1.65); opacity: 0; }
+                }
+                @keyframes houndsPingCore {
+                  0%, 25%, 50%, 75% { opacity: 1; transform: scale(1); }
+                  12%, 38%, 62% { opacity: 0.35; transform: scale(0.75); }
+                  100% { opacity: 0; transform: scale(0.4); }
+                }
+                @keyframes houndsPingLabel {
+                  0%, 75% { opacity: 1; }
+                  100% { opacity: 0; }
+                }
+              `}</style>
+              {activePings.map((ping) => {
+                const px = mapX + ping.x;
+                const py = mapY + ping.y;
+                const safeAuthor = (ping.authorName || '').slice(0, 18);
+                const pillW = Math.max(44, Math.ceil(safeAuthor.length * 5.8) + 16);
+                return (
+                  <g key={ping.id} transform={`translate(${px}, ${py})`}>
+                    {/* 3 ondas concêntricas pulsantes */}
+                    {[0, 0.42, 0.84].map((delaySec, idx) => (
+                      <circle
+                        key={idx}
+                        cx="0"
+                        cy="0"
+                        r="34"
+                        fill="none"
+                        stroke={ping.color}
+                        strokeWidth="2.8"
+                        style={{
+                          transformBox: 'fill-box',
+                          transformOrigin: 'center',
+                          opacity: 0,
+                          animation: `houndsPingRing 1.45s cubic-bezier(0.16, 1, 0.3, 1) ${delaySec}s forwards`,
+                        }}
+                      />
+                    ))}
+                    {/* Ponto central brilhante */}
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="5.5"
+                      fill={ping.color}
+                      stroke="#ffffff"
+                      strokeWidth="1.8"
+                      style={{
+                        transformBox: 'fill-box',
+                        transformOrigin: 'center',
+                        animation: 'houndsPingCore 2.35s ease-out forwards',
+                      }}
+                    />
+                    {/* Nome de quem piscou */}
+                    {safeAuthor && (
+                      <g
+                        transform="translate(0, -24)"
+                        style={{ animation: 'houndsPingLabel 2.35s ease-out forwards' }}
+                      >
+                        <rect
+                          x={-pillW / 2}
+                          y="-8.5"
+                          width={pillW}
+                          height="17"
+                          rx="5"
+                          fill="#020617"
+                          fillOpacity="0.9"
+                          stroke={ping.color}
+                          strokeWidth="1.2"
+                        />
+                        <text
+                          x="0"
+                          y="0"
+                          dominantBaseline="central"
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="700"
+                          fill="#f8fafc"
+                        >
+                          {safeAuthor}
                         </text>
                       </g>
                     )}

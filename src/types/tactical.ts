@@ -140,6 +140,16 @@ export interface TacticalRulerPreview {
   timestamp: number;
 }
 
+export interface TacticalMapPing {
+  id: string;
+  x: number; // Coordenada X relativa à imagem do mapa (px)
+  y: number; // Coordenada Y relativa à imagem do mapa (px)
+  color: string;
+  authorName: string;
+  clientId: string;
+  timestamp: number;
+}
+
 export type TacticalPropType =
   | 'table-round'
   | 'table-rect'

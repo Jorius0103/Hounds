@@ -23,7 +23,7 @@ import { TopNav, ViewMode } from './components/TopNav';
 import { NpcListBar } from './components/NpcListBar';
 import { NpcDetailView } from './components/NpcDetailView';
 import { TacticalMapWorkspace } from './components/TacticalMap/TacticalMapWorkspace';
-import { TacticalState, DEFAULT_TACTICAL_STATE, TacticalRulerPreview } from './types/tactical';
+import { TacticalState, DEFAULT_TACTICAL_STATE, TacticalRulerPreview, TacticalMapPing } from './types/tactical';
 import { clampHexSize, clampZoom } from './utils/tacticalMath';
 import { DamageCalculatorModal } from './components/DamageCalculatorModal';
 import { AvatarPickerModal } from './components/AvatarPickerModal';
@@ -1014,6 +1014,30 @@ export default function App() {
     } catch {}
   }, []);
 
+  // Broadcast efêmero para "Piscar / Ping" no mapa (duplo clique de qualquer usuário — aparece para todos)
+  const handleBroadcastMapPing = useCallback((ping: TacticalMapPing) => {
+    const clientId = onlineSyncService.getClientId();
+    const payload = {
+      type: 'MAP_PING' as const,
+      clientId,
+      sourceId: clientId,
+      ping: { ...ping, clientId },
+      timestamp: Date.now(),
+    };
+    try {
+      broadcastChannelRef.current?.postMessage(payload);
+    } catch {}
+    try {
+      onlineSyncService.sendPayloadImmediate(payload as any);
+    } catch {}
+    try {
+      const bus = (window as any).parent?.hubMesaBus;
+      if (bus && typeof bus.publish === 'function') {
+        bus.publish(JSON.stringify(payload));
+      }
+    } catch {}
+  }, []);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
 
@@ -1242,6 +1266,11 @@ export default function App() {
       if ((payload as any).type === 'PRESENCE_PING') return;
       if ((payload as any).type === 'RULER_PREVIEW' && (payload as any).preview) {
         window.dispatchEvent(new CustomEvent('hounds_ruler_preview', { detail: (payload as any).preview }));
+        return;
+      }
+
+      if ((payload as any).type === 'MAP_PING' && (payload as any).ping) {
+        window.dispatchEvent(new CustomEvent('hounds_map_ping', { detail: (payload as any).ping }));
         return;
       }
       if ((payload as any).type?.startsWith('AUDIO_STREAM_') || (payload as any).type?.startsWith('RTC_')) {
@@ -2049,6 +2078,11 @@ export default function App() {
         if (event.data?.sourceId === onlineSyncService.getClientId()) return;
         if (event.data?.type === 'RULER_PREVIEW' && event.data?.preview) {
           window.dispatchEvent(new CustomEvent('hounds_ruler_preview', { detail: event.data.preview }));
+          return;
+        }
+
+        if (event.data?.type === 'MAP_PING' && event.data?.ping) {
+          window.dispatchEvent(new CustomEvent('hounds_map_ping', { detail: event.data.ping }));
           return;
         }
 
@@ -5782,6 +5816,7 @@ export default function App() {
                 isLogCollapsed={isLogCollapsed}
                 onToggleLogCollapse={handleToggleLogCollapse}
                 onBroadcastRulerPreview={handleBroadcastRulerPreview}
+                onBroadcastMapPing={handleBroadcastMapPing}
                 localClientId={localClientId}
               />
             </div>
