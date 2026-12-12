@@ -83,7 +83,11 @@ function readStoredJson(key: string): any {
 }
 
 const isRealCombat = (c: any) =>
-  c && c.id !== 'combat-vazio' && !c.name?.toLowerCase().includes('vazio') && c.name?.toLowerCase().trim() !== 'sem combate';
+  c &&
+  c.id !== 'combat-vazio' &&
+  !c.name?.toLowerCase().includes('vazio') &&
+  c.name?.toLowerCase().trim() !== 'sem combate' &&
+  c.name?.toLowerCase().trim() !== 'roleplay';
 
 export const CombatManagerModal: React.FC<CombatManagerModalProps> = ({
   isOpen,
@@ -222,7 +226,7 @@ export const CombatManagerModal: React.FC<CombatManagerModalProps> = ({
         totalCombats: realCombats.length,
         totalNpcs,
         totalPlayers: currentPlayers.length,
-        activeCombatName: realCombats.find((c) => c.id === currentActiveId)?.name || 'Sem combate',
+        activeCombatName: realCombats.find((c) => c.id === currentActiveId)?.name || 'Roleplay',
       },
     };
   };
@@ -235,7 +239,8 @@ export const CombatManagerModal: React.FC<CombatManagerModalProps> = ({
           c &&
           c.id !== 'combat-vazio' &&
           !c.name?.toLowerCase().includes('vazio') &&
-          c.name?.toLowerCase().trim() !== 'sem combate'
+          c.name?.toLowerCase().trim() !== 'sem combate' &&
+          c.name?.toLowerCase().trim() !== 'roleplay'
       )
     : [];
 
@@ -1074,9 +1079,9 @@ export const CombatManagerModal: React.FC<CombatManagerModalProps> = ({
                                 borderRadius: '6px',
                                 cursor: 'pointer',
                               }}
-                              title="Sair deste combate e retornar para o Modo Sessão (sem combate ativo)"
+                              title="Sair deste combate e retornar para o Modo Roleplay"
                             >
-                              Sair (Modo Sessão)
+                              Sair (Roleplay)
                             </button>
                           ) : !isInactive ? (
                             <button

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   TacticalState,
   TacticalLayer,
+  RoleplayScene,
 } from '../../types/tactical';
 import {
   MousePointer,
@@ -32,6 +33,7 @@ import {
   FileImage,
   StickyNote,
   MapPin,
+  Pencil,
 } from 'lucide-react';
 import { rotateTacticalState90, clampHexSize } from '../../utils/tacticalMath';
 import { UserAccount } from '../../types/rpg';
@@ -99,6 +101,7 @@ interface TacticalToolbarProps {
   pinsCount?: number;
   isLogCollapsed?: boolean;
   onToggleLogCollapse?: () => void;
+  isRoleplayMode?: boolean;
 }
 
 export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
@@ -136,6 +139,7 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
   onOpenNewNoteModal,
   notesCount = 0,
   pinsCount = 0,
+  isRoleplayMode = false,
 }) => {
   const [mapConfigOpen, setMapConfigOpen] = useState(false);
   const [fogConfirmAction, setFogConfirmAction] = useState<'reveal-all' | 'hide-all' | null>(null);
@@ -143,6 +147,68 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
   const [sliderBaseHexSize, setSliderBaseHexSize] = useState<number | null>(null);
   const [customUrlInput, setCustomUrlInput] = useState(tacticalState.customImageUrl || '');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const roleplayFileInputRef = useRef<HTMLInputElement>(null);
+  const [newSceneName, setNewSceneName] = useState('');
+  const [newSceneUrl, setNewSceneUrl] = useState('');
+  const [editingSceneId, setEditingSceneId] = useState<string | null>(null);
+  const [editingSceneName, setEditingSceneName] = useState('');
+  const [sceneToDelete, setSceneToDelete] = useState<RoleplayScene | null>(null);
+
+  const roleplayScenes = Array.isArray(tacticalState.roleplayScenes) ? tacticalState.roleplayScenes : [];
+  const activeRoleplaySceneId = tacticalState.activeRoleplaySceneId || roleplayScenes[0]?.id;
+
+  const handleAddRoleplayScene = (imageUrl: string, name: string, width?: number, height?: number) => {
+    const trimmedUrl = imageUrl.trim();
+    if (!trimmedUrl) return;
+    const cleanName = name.trim() || `Imagem ${roleplayScenes.length + 1}`;
+    const newScene: RoleplayScene = {
+      id: `scene-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: cleanName,
+      imageUrl: trimmedUrl,
+      imageWidth: width || 1600,
+      imageHeight: height || 1200,
+      fogMask: { base: 'revealed', ops: [] },
+      pins: [],
+      notes: [],
+    };
+    onUpdateTacticalState({
+      roleplayScenes: [...roleplayScenes, newScene],
+      activeRoleplaySceneId: newScene.id,
+    });
+    setNewSceneName('');
+    setNewSceneUrl('');
+  };
+
+  const handleSelectRoleplayScene = (sceneId: string) => {
+    if (sceneId === activeRoleplaySceneId) return;
+    onUpdateTacticalState({ activeRoleplaySceneId: sceneId });
+  };
+
+  const handleCommitRenameScene = (sceneId: string) => {
+    const trimmed = editingSceneName.trim();
+    if (trimmed) {
+      const updatedScenes = roleplayScenes.map((s) =>
+        s.id === sceneId ? { ...s, name: trimmed } : s
+      );
+      onUpdateTacticalState({ roleplayScenes: updatedScenes });
+    }
+    setEditingSceneId(null);
+    setEditingSceneName('');
+  };
+
+  const handleConfirmDeleteScene = () => {
+    if (!sceneToDelete) return;
+    const remaining = roleplayScenes.filter((s) => s.id !== sceneToDelete.id);
+    const nextActiveId =
+      activeRoleplaySceneId === sceneToDelete.id
+        ? remaining[0]?.id
+        : activeRoleplaySceneId;
+    onUpdateTacticalState({
+      roleplayScenes: remaining,
+      activeRoleplaySceneId: nextActiveId,
+    });
+    setSceneToDelete(null);
+  };
 
   // Estados locais com debounce para os sliders (evita 60Hz de setState em App.tsx + localStorage + sync)
   const [draftMapW, setDraftMapW] = useState<number | null>(null);
@@ -273,7 +339,11 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
                   ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
                   : 'text-slate-400 hover:text-white hover:bg-slate-850'
               }`}
-              title="Nível 1: Camada do Mapa (Imagem base, alinhamento do grid e áreas ocultas)"
+              title={
+                isRoleplayMode
+                  ? 'Nível 1: Camada do Mapa (Carregar e selecionar imagens do Roleplay)'
+                  : 'Nível 1: Camada do Mapa (Imagem base, alinhamento do grid e áreas ocultas)'
+              }
             >
               <MapIcon size={13} />
               <span>1. Mapa</span>
@@ -322,24 +392,30 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
                 ? 'bg-amber-500 text-slate-950 shadow-sm font-bold'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
-            title="Selecionar e mover combatentes (arraste os tokens pelo mapa)"
+            title={
+              isRoleplayMode
+                ? 'Navegar pelo mapa e selecionar ou mover pins e lembretes'
+                : 'Selecionar e mover combatentes (arraste os tokens pelo mapa)'
+            }
           >
             <MousePointer size={13} />
             <span>Mover</span>
           </button>
 
-          <button
-            onClick={() => onSelectTool('ruler')}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold transition-all ${
-              activeTool === 'ruler'
-                ? 'bg-amber-500 text-slate-950 shadow-sm font-bold'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-            title="Régua Tática de Distância, Áreas de Efeito e Alcance GURPS"
-          >
-            <Ruler size={13} />
-            <span>Medir</span>
-          </button>
+          {!isRoleplayMode && (
+            <button
+              onClick={() => onSelectTool('ruler')}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold transition-all ${
+                activeTool === 'ruler'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm font-bold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Régua Tática de Distância, Áreas de Efeito e Alcance GURPS"
+            >
+              <Ruler size={13} />
+              <span>Medir</span>
+            </button>
+          )}
 
           {isMaster && (
             <>
@@ -459,8 +535,315 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
           </button>
         )}
 
+        {/* Opções na Camada 1. Mapa: no modo Roleplay exibe apenas gestão de imagens; em combate exibe Config. Mapa e Grid */}
+        {isMaster && activeLayer === 'map' && isRoleplayMode && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMapConfigOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer ${
+                mapConfigOpen
+                  ? 'bg-amber-500 text-slate-950 font-bold border border-amber-500'
+                  : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40'
+              }`}
+              title="Carregar e selecionar qual imagem exibir no modo Roleplay"
+            >
+              <FileImage size={13} />
+              <span>Imagens</span>
+              {roleplayScenes.length > 0 && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
+                    mapConfigOpen
+                      ? 'bg-slate-950/20 text-slate-950'
+                      : 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                  }`}
+                >
+                  {roleplayScenes.length}
+                </span>
+              )}
+            </button>
+
+            {mapConfigOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => {
+                    setMapConfigOpen(false);
+                    setEditingSceneId(null);
+                  }}
+                  onWheel={(e) => e.stopPropagation()}
+                />
+                <div
+                  className="absolute top-full left-0 mt-2 w-96 max-w-[95vw] bg-slate-950 border border-amber-500/50 rounded-2xl shadow-2xl p-4 z-50 text-xs space-y-4 max-h-[85vh] overflow-y-auto"
+                  onWheel={(e) => e.stopPropagation()}
+                >
+                  {/* Cabeçalho */}
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-slate-200 font-bold">
+                    <span className="flex items-center gap-1.5 text-amber-400 text-sm">
+                      <FileImage size={15} /> Imagens do Roleplay
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMapConfigOpen(false);
+                        setEditingSceneId(null);
+                      }}
+                      className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+
+                  {/* SEÇÃO 1: LISTA DE IMAGENS CARREGADAS */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wide">
+                        Imagens Carregadas ({roleplayScenes.length})
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Clique para exibir na mesa
+                      </span>
+                    </div>
+
+                    {roleplayScenes.length === 0 ? (
+                      <div className="p-4 text-center rounded-xl border border-dashed border-slate-800 bg-slate-900/50 text-slate-400 text-xs">
+                        Nenhuma imagem carregada ainda. Adicione uma imagem abaixo para exibir no modo Roleplay.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                        {roleplayScenes.map((scene) => {
+                          const isActive = scene.id === activeRoleplaySceneId;
+                          const isEditing = editingSceneId === scene.id;
+                          const scenePinsCount = Array.isArray(scene.pins) ? scene.pins.length : 0;
+                          const sceneNotesCount = Array.isArray(scene.notes) ? scene.notes.length : 0;
+
+                          return (
+                            <div
+                              key={scene.id}
+                              className={`flex items-center gap-2.5 p-2 rounded-xl border transition-all ${
+                                isActive
+                                  ? 'bg-amber-500/15 border-amber-500/60 shadow-sm'
+                                  : 'bg-slate-900/80 border-slate-800 hover:border-slate-700 hover:bg-slate-900'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleSelectRoleplayScene(scene.id)}
+                                className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+                                title={isActive ? 'Imagem em exibição' : `Exibir "${scene.name}"`}
+                              >
+                                <div className="w-12 h-9 rounded-lg overflow-hidden bg-slate-950 border border-slate-800 shrink-0 flex items-center justify-center">
+                                  <img
+                                    src={scene.imageUrl}
+                                    alt={scene.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  {isEditing ? (
+                                    <div
+                                      className="flex items-center gap-1"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <input
+                                        type="text"
+                                        value={editingSceneName}
+                                        onChange={(e) => setEditingSceneName(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') handleCommitRenameScene(scene.id);
+                                          if (e.key === 'Escape') {
+                                            setEditingSceneId(null);
+                                            setEditingSceneName('');
+                                          }
+                                        }}
+                                        autoFocus
+                                        className="w-full bg-slate-950 border border-amber-500 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCommitRenameScene(scene.id)}
+                                        className="p-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded"
+                                        title="Salvar nome"
+                                      >
+                                        <Check size={11} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingSceneId(null);
+                                          setEditingSceneName('');
+                                        }}
+                                        className="p-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded"
+                                        title="Cancelar"
+                                      >
+                                        <X size={11} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div className="flex items-center gap-1.5">
+                                        <span
+                                          className={`text-xs font-bold truncate ${
+                                            isActive ? 'text-amber-300' : 'text-slate-200'
+                                          }`}
+                                        >
+                                          {scene.name}
+                                        </span>
+                                        {isActive && (
+                                          <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 font-bold uppercase shrink-0">
+                                            Exibindo
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                                        <span className="flex items-center gap-0.5">
+                                          <MapPin size={10} className="text-sky-400" />
+                                          {scenePinsCount} {scenePinsCount === 1 ? 'pin' : 'pins'}
+                                        </span>
+                                        {sceneNotesCount > 0 && (
+                                          <span className="flex items-center gap-0.5">
+                                            <StickyNote size={10} className="text-purple-400" />
+                                            {sceneNotesCount}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              </button>
+
+                              {!isEditing && (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingSceneId(scene.id);
+                                      setEditingSceneName(scene.name);
+                                    }}
+                                    className="p-1.5 text-slate-400 hover:text-amber-300 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                                    title="Renomear imagem"
+                                  >
+                                    <Pencil size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSceneToDelete(scene);
+                                    }}
+                                    className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/50 rounded-lg transition-colors cursor-pointer"
+                                    title="Excluir imagem"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* SEÇÃO 2: ADICIONAR NOVA IMAGEM */}
+                  <div className="space-y-2.5 p-3 bg-slate-900/80 border border-slate-800 rounded-xl">
+                    <span className="font-bold text-slate-200 flex items-center gap-1.5 text-xs">
+                      <Upload size={13} className="text-amber-400" /> Adicionar Nova Imagem
+                    </span>
+
+                    <input
+                      type="text"
+                      value={newSceneName}
+                      onChange={(e) => setNewSceneName(e.target.value)}
+                      placeholder="Nome da imagem (opcional, ex: Taverna do Cão)"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
+                    />
+
+                    <input
+                      ref={roleplayFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const defaultNameFromFile = file.name.replace(/\.[^/.]+$/, '');
+                        const chosenName = newSceneName.trim() || defaultNameFromFile;
+                        const reader = new FileReader();
+                        reader.onload = (event) => {
+                          const dataUrl = event.target?.result as string;
+                          if (!dataUrl) return;
+                          const img = new Image();
+                          img.onload = () => {
+                            handleAddRoleplayScene(
+                              dataUrl,
+                              chosenName,
+                              img.naturalWidth,
+                              img.naturalHeight
+                            );
+                          };
+                          img.onerror = () => {
+                            handleAddRoleplayScene(dataUrl, chosenName, 1600, 1200);
+                          };
+                          img.src = dataUrl;
+                        };
+                        reader.readAsDataURL(file);
+                        if (roleplayFileInputRef.current) roleplayFileInputRef.current.value = '';
+                      }}
+                      className="hidden"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => roleplayFileInputRef.current?.click()}
+                      className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-transform active:scale-95 cursor-pointer"
+                    >
+                      <Upload size={14} />
+                      <span>Fazer Upload do Computador</span>
+                    </button>
+
+                    <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                      <span className="text-[10px] text-slate-400 block font-semibold">
+                        Ou insira um link de imagem da Web:
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={newSceneUrl}
+                          onChange={(e) => setNewSceneUrl(e.target.value)}
+                          placeholder="https://exemplo.com/imagem.jpg"
+                          className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = newSceneUrl.trim();
+                            if (!url) return;
+                            const chosenName = newSceneName.trim() || `Imagem ${roleplayScenes.length + 1}`;
+                            const img = new Image();
+                            img.onload = () => {
+                              handleAddRoleplayScene(url, chosenName, img.naturalWidth, img.naturalHeight);
+                            };
+                            img.onerror = () => {
+                              handleAddRoleplayScene(url, chosenName, 1600, 1200);
+                            };
+                            img.src = url;
+                          }}
+                          className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold rounded-lg text-xs cursor-pointer"
+                        >
+                          Adicionar
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {/* Opções na Camada 1. Mapa: botão Configuração do Mapa e Grid (na mesma linha) */}
-        {isMaster && activeLayer === 'map' && (
+        {isMaster && activeLayer === 'map' && !isRoleplayMode && (
           <div className="relative">
             <button
               onClick={() => {
@@ -858,7 +1241,7 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
             </button>
           </div>
 
-          {isMaster && (
+          {isMaster && !isRoleplayMode && (
             <button
               type="button"
               onClick={onOpenTokensModal}
@@ -878,10 +1261,10 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
       </div>
 
       {/* Controles contextuais (exibidos apenas quando Medir ou Ocultar/Mostrar Áreas estiver ativo) */}
-      {(activeTool === 'ruler' || (isMaster && activeTool === 'fog')) && (
+      {((!isRoleplayMode && activeTool === 'ruler') || (isMaster && activeTool === 'fog')) && (
         <div className="flex items-center justify-center gap-1.5 pt-1 border-t border-slate-800/60 flex-wrap">
           {/* 1. Medir */}
-          {activeTool === 'ruler' && (
+          {!isRoleplayMode && activeTool === 'ruler' && (
             <div className="flex items-center gap-1.5 flex-wrap justify-center">
               <div className="flex items-center gap-1 bg-slate-950/80 p-0.5 rounded-lg border border-slate-800 shrink-0">
                 <button
@@ -1190,6 +1573,21 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
         setFogConfirmAction(null);
       }}
       onCancel={() => setFogConfirmAction(null)}
+    />
+
+    <ConfirmModal
+      isOpen={sceneToDelete !== null}
+      title="Excluir imagem do Roleplay?"
+      message={
+        sceneToDelete
+          ? `A imagem "${sceneToDelete.name}" e todos os seus pins, áreas ocultas e lembretes serão removidos permanentemente. Deseja continuar?`
+          : ''
+      }
+      confirmText="Excluir imagem"
+      cancelText="Cancelar"
+      isDanger={true}
+      onConfirm={handleConfirmDeleteScene}
+      onCancel={() => setSceneToDelete(null)}
     />
 
     </div>

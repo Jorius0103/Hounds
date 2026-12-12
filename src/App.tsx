@@ -23,7 +23,7 @@ import { TopNav, ViewMode } from './components/TopNav';
 import { NpcListBar } from './components/NpcListBar';
 import { NpcDetailView } from './components/NpcDetailView';
 import { TacticalMapWorkspace } from './components/TacticalMap/TacticalMapWorkspace';
-import { TacticalState, DEFAULT_TACTICAL_STATE, TacticalRulerPreview, TacticalMapPing } from './types/tactical';
+import { TacticalState, DEFAULT_TACTICAL_STATE, TacticalRulerPreview, TacticalMapPing, RoleplayScene } from './types/tactical';
 import { clampHexSize, clampZoom } from './utils/tacticalMath';
 import { DamageCalculatorModal } from './components/DamageCalculatorModal';
 import { AvatarPickerModal } from './components/AvatarPickerModal';
@@ -166,7 +166,7 @@ function mergeNpcLists(currentList: NPC[], incomingList: NPC[]): { merged: NPC[]
 function isEmptyCombat(c?: Combat | null): boolean {
   if (!c) return false;
   const n = (c.name || '').toLowerCase().trim();
-  return c.id === 'combat-vazio' || n.includes('vazio') || n === 'sem combate';
+  return c.id === 'combat-vazio' || n.includes('vazio') || n === 'sem combate' || n === 'roleplay';
 }
 
 // Combates excluídos: a lista viaja em toda sincronização e fica guardada, para que um cliente
@@ -927,22 +927,68 @@ export default function App() {
       rawFog && (rawFog.base === 'revealed' || rawFog.base === 'hidden') && Array.isArray(rawFog.ops)
         ? rawFog
         : { base: 'revealed' as const, ops: [] };
-    const useNoCombatDefaultMap =
-      isNoCombat &&
-      (!raw?.customImageUrl || raw.customImageUrl.trim() === '') &&
-      (!raw?.backgroundKey || raw.backgroundKey === 'tavern' || raw.backgroundKey === 'custom');
+
+    if (isNoCombat) {
+      const legacyUrl =
+        raw?.customImageUrl && raw.customImageUrl.trim() !== ''
+          ? raw.customImageUrl
+          : 'imagens/mapa-grima.jpg';
+      const scenes: RoleplayScene[] = Array.isArray(raw?.roleplayScenes)
+        ? raw.roleplayScenes
+        : [
+            {
+              id: 'scene-default-grima',
+              name: legacyUrl === 'imagens/mapa-grima.jpg' ? 'Mapa de Grima' : 'Imagem Principal',
+              imageUrl: legacyUrl,
+              imageWidth: raw?.mapImageWidth ?? 1600,
+              imageHeight: raw?.mapImageHeight ?? 1200,
+              fogMask,
+              pins: Array.isArray(raw?.pins) ? raw.pins : [],
+              notes: Array.isArray(raw?.notes) ? raw.notes : [],
+            },
+          ];
+
+      const activeScene =
+        scenes.find((s) => s.id === raw?.activeRoleplaySceneId) || scenes[0];
+
+      const sceneFog =
+        activeScene?.fogMask &&
+        (activeScene.fogMask.base === 'revealed' || activeScene.fogMask.base === 'hidden') &&
+        Array.isArray(activeScene.fogMask.ops)
+          ? activeScene.fogMask
+          : { base: 'revealed' as const, ops: [] };
+
+      return {
+        ...DEFAULT_TACTICAL_STATE,
+        ...(raw || {}),
+        backgroundKey: activeScene ? ('custom' as const) : ('dark' as const),
+        customImageUrl: activeScene ? activeScene.imageUrl : '',
+        mapImageWidth: activeScene?.imageWidth ?? 1600,
+        mapImageHeight: activeScene?.imageHeight ?? 1200,
+        mapImageX: 0,
+        mapImageY: 0,
+        mapRotation: 0,
+        mapImageLocked: true,
+        gridOpacity: 0,
+        tokens: [],
+        props: [],
+        walls: [],
+        doors: [],
+        lights: [],
+        terrainCells: [],
+        markers: [],
+        notes: Array.isArray(activeScene?.notes) ? activeScene.notes : [],
+        pins: Array.isArray(activeScene?.pins) ? activeScene.pins : [],
+        roleplayScenes: scenes,
+        activeRoleplaySceneId: activeScene?.id,
+        lastTokenPositions: {},
+        fogMask: sceneFog,
+      };
+    }
+
     return {
       ...DEFAULT_TACTICAL_STATE,
       ...(raw || {}),
-      ...(useNoCombatDefaultMap
-        ? {
-            backgroundKey: 'custom' as const,
-            customImageUrl: 'imagens/mapa-grima.jpg',
-            mapImageWidth: raw?.mapImageWidth ?? 1600,
-            mapImageHeight: raw?.mapImageHeight ?? 1200,
-          }
-        : {}),
-      ...(isNoCombat ? { gridOpacity: 0 } : {}),
       tokens: Array.isArray(raw?.tokens) ? raw.tokens : [],
       props: Array.isArray(raw?.props) ? raw.props : [],
       walls: Array.isArray(raw?.walls) ? raw.walls : [],
@@ -967,7 +1013,8 @@ export default function App() {
   const handleUpdateTacticalState = (updated: Partial<TacticalState>) => {
     const currentActiveId = stateRef.current.activeCombatId;
     const baseCombats = stateRef.current.combats.length > 0 ? stateRef.current.combats : combats;
-    if (!currentActiveId || !baseCombats.some((c) => c.id === currentActiveId)) return;
+    const activeTargetCombat = baseCombats.find((c) => c.id === currentActiveId);
+    if (!currentActiveId || !activeTargetCombat) return;
     const current = activeTacticalStateRef.current;
     const sanitizedUpdated: Partial<TacticalState> = { ...updated };
     if (sanitizedUpdated.hexSize !== undefined) {
@@ -976,10 +1023,83 @@ export default function App() {
     if (sanitizedUpdated.zoom !== undefined) {
       sanitizedUpdated.zoom = clampZoom(sanitizedUpdated.zoom);
     }
-    const merged: TacticalState = {
+
+    let merged: TacticalState = {
       ...current,
       ...sanitizedUpdated,
     };
+
+    // No modo Roleplay, pins, névoa (ocultar/revelar) e lembretes ficam salvos por imagem
+    if (isEmptyCombat(activeTargetCombat)) {
+      let nextScenes: RoleplayScene[] = Array.isArray(sanitizedUpdated.roleplayScenes)
+        ? sanitizedUpdated.roleplayScenes
+        : Array.isArray(current.roleplayScenes)
+        ? current.roleplayScenes
+        : [];
+
+      const sceneSelectionChanged =
+        sanitizedUpdated.roleplayScenes !== undefined ||
+        sanitizedUpdated.activeRoleplaySceneId !== undefined;
+
+      let nextActiveSceneId =
+        sanitizedUpdated.activeRoleplaySceneId !== undefined
+          ? sanitizedUpdated.activeRoleplaySceneId
+          : current.activeRoleplaySceneId;
+
+      if (nextActiveSceneId && !nextScenes.some((s) => s.id === nextActiveSceneId)) {
+        nextActiveSceneId = nextScenes[0]?.id;
+      } else if (!nextActiveSceneId && nextScenes.length > 0) {
+        nextActiveSceneId = nextScenes[0].id;
+      }
+
+      if (!sceneSelectionChanged && nextActiveSceneId) {
+        const hasSceneContentUpdate =
+          sanitizedUpdated.pins !== undefined ||
+          sanitizedUpdated.fogMask !== undefined ||
+          sanitizedUpdated.notes !== undefined;
+
+        if (hasSceneContentUpdate) {
+          nextScenes = nextScenes.map((scene) => {
+            if (scene.id !== nextActiveSceneId) return scene;
+            return {
+              ...scene,
+              ...(sanitizedUpdated.pins !== undefined ? { pins: sanitizedUpdated.pins } : {}),
+              ...(sanitizedUpdated.fogMask !== undefined ? { fogMask: sanitizedUpdated.fogMask } : {}),
+              ...(sanitizedUpdated.notes !== undefined ? { notes: sanitizedUpdated.notes } : {}),
+            };
+          });
+        }
+      }
+
+      const activeScene = nextScenes.find((s) => s.id === nextActiveSceneId) || nextScenes[0];
+      const activeSceneFog =
+        activeScene?.fogMask &&
+        (activeScene.fogMask.base === 'revealed' || activeScene.fogMask.base === 'hidden') &&
+        Array.isArray(activeScene.fogMask.ops)
+          ? activeScene.fogMask
+          : { base: 'revealed' as const, ops: [] };
+
+      merged = {
+        ...merged,
+        backgroundKey: activeScene ? 'custom' : 'dark',
+        customImageUrl: activeScene ? activeScene.imageUrl : '',
+        mapImageWidth: activeScene?.imageWidth ?? 1600,
+        mapImageHeight: activeScene?.imageHeight ?? 1200,
+        mapImageX: 0,
+        mapImageY: 0,
+        mapRotation: 0,
+        mapImageLocked: true,
+        gridOpacity: 0,
+        tokens: [],
+        markers: [],
+        fogMask: activeSceneFog,
+        pins: Array.isArray(activeScene?.pins) ? activeScene.pins : [],
+        notes: Array.isArray(activeScene?.notes) ? activeScene.notes : [],
+        roleplayScenes: nextScenes,
+        activeRoleplaySceneId: activeScene?.id,
+      };
+    }
+
     activeTacticalStateRef.current = merged;
     const updatedCombats = baseCombats.map((c) =>
       c.id === currentActiveId ? { ...c, tacticalState: merged } : c
@@ -5798,6 +5918,7 @@ export default function App() {
               <TacticalMapWorkspace
                 tacticalState={activeTacticalState}
                 onUpdateTacticalState={stableUpdateTacticalState}
+                isRoleplayMode={isNoCombat}
                 characters={allCharacters}
                 selectedNpcId={selectedNpcId}
                 onSelectNpc={setSelectedNpcId}

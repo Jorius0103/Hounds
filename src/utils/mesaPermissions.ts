@@ -28,7 +28,8 @@ export function filterVisibleLogEntries(params: {
     !activeCombat ||
     activeCombat.id === 'combat-vazio' ||
     activeCombat.name?.toLowerCase().includes('vazio') ||
-    activeCombat.name?.toLowerCase().trim() === 'sem combate';
+    activeCombat.name?.toLowerCase().trim() === 'sem combate' ||
+    activeCombat.name?.toLowerCase().trim() === 'roleplay';
 
   const combinedCharacters = [
     ...(additionalCharacters || []),

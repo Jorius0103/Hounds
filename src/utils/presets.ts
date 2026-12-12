@@ -1,9 +1,9 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArmorKit, BodyArmorLocation, Combat, NPC, Spell } from '../types/rpg';
 
 export const EMPTY_COMBAT_PRESET: Combat = {
   id: 'combat-vazio',
-  name: 'Sem combate',
+  name: 'Roleplay',
   npcs: [],
   round: 0,
   events: [],
@@ -28,7 +28,7 @@ export const EMPTY_COMBAT_PRESET: Combat = {
 export const INITIAL_COMBATS: Combat[] = [
   {
     id: 'combat-vazio',
-    name: 'Sem combate',
+    name: 'Roleplay',
     npcs: [],
     round: 0,
     events: [],

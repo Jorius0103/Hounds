@@ -227,6 +227,17 @@ export interface TacticalPin {
   visibleToPlayers?: boolean; // true = visível para todos; false = apenas Mestre
 }
 
+export interface RoleplayScene {
+  id: string;
+  name: string;
+  imageUrl: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  fogMask?: TacticalFogMask;
+  pins?: TacticalPin[];
+  notes?: TacticalNote[];
+}
+
 export interface TacticalState {
   backgroundKey: TacticalBackgroundKey;
   customImageUrl?: string;
@@ -260,6 +271,8 @@ export interface TacticalState {
   markers: TacticalMarker[];
   notes?: TacticalNote[]; // Lembretes sutis exclusivos do Mestre no mapa
   pins?: TacticalPin[]; // Pins de localização colocados pelo Mestre no mapa
+  roleplayScenes?: RoleplayScene[]; // Galeria de imagens no modo Roleplay (cada uma com seus pins, névoa e lembretes)
+  activeRoleplaySceneId?: string; // ID da imagem atualmente exibida no modo Roleplay
   lastTokenPositions?: Record<string, TacticalTokenSavedPosition>;
   zoom?: number;
   panX?: number;

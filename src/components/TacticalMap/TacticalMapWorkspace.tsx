@@ -123,6 +123,7 @@ interface TacticalMapWorkspaceProps {
   onBroadcastRulerPreview?: (preview: TacticalRulerPreview) => void;
   onBroadcastMapPing?: (ping: TacticalMapPing) => void;
   localClientId?: string;
+  isRoleplayMode?: boolean;
 }
 
 export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.memo(({
@@ -148,6 +149,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
   onBroadcastRulerPreview,
   onBroadcastMapPing,
   localClientId,
+  isRoleplayMode = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -319,10 +321,38 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
     return map;
   }, [characters]);
 
-  // Array seguro de tokens
+  // No modo Roleplay, desativa ferramentas de medição e modal de tokens
+  useEffect(() => {
+    if (!isRoleplayMode) return;
+    if (activeTool === 'ruler' || activeTool === 'area') {
+      setActiveTool('select');
+    }
+    setRulerStart(null);
+    setRulerCurrent(null);
+    setAreaCenter(null);
+    setIsTokensModalOpen(false);
+    setIsInstantTokenModalOpen(false);
+    setPopoverToken(null);
+  }, [isRoleplayMode, activeTool]);
+
+  // Ao trocar a imagem ativa no modo Roleplay, limpa seleções/edições da cena anterior
+  useEffect(() => {
+    if (!isRoleplayMode) return;
+    setSelectedPinId(null);
+    setIsEditingPin(false);
+    setNewPinCoords(null);
+    setSelectedNoteId(null);
+    setIsEditingNote(false);
+    setFogBoxStart(null);
+    setFogBoxCurrent(null);
+    setFogPolyPoints([]);
+  }, [isRoleplayMode, tacticalState?.activeRoleplaySceneId]);
+
+  // Array seguro de tokens (sempre vazio no modo Roleplay)
   const tokens = useMemo(() => {
+    if (isRoleplayMode) return [];
     return Array.isArray(tacticalState?.tokens) ? tacticalState.tokens : [];
-  }, [tacticalState?.tokens]);
+  }, [tacticalState?.tokens, isRoleplayMode]);
 
   // Usuário autenticado efetivo (com fallbacks para hubUser / parent / localStorage)
   const effectiveUser = useMemo(() => {
@@ -2523,8 +2553,13 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
           tacticalState={tacticalState}
           zoom={zoom}
           onUpdateTacticalState={onUpdateTacticalState}
+          isRoleplayMode={isRoleplayMode}
           activeTool={activeTool}
           onSelectTool={(tool) => {
+            if (isRoleplayMode && (tool === 'ruler' || tool === 'area')) {
+              setActiveTool('select');
+              return;
+            }
             if (tool === 'ruler') {
               setRulerVisibility('private');
               setRulerDuration('instant');
@@ -2598,7 +2633,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
       </div>
 
       {/* 2. MODAL DE SELEÇÃO E GERENCIAMENTO DE TOKENS NO TABULEIRO */}
-      {isTokensModalOpen && (
+      {!isRoleplayMode && isTokensModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setIsTokensModalOpen(false)}
