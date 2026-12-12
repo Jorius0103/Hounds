@@ -927,9 +927,22 @@ export default function App() {
       rawFog && (rawFog.base === 'revealed' || rawFog.base === 'hidden') && Array.isArray(rawFog.ops)
         ? rawFog
         : { base: 'revealed' as const, ops: [] };
+    const useNoCombatDefaultMap =
+      isNoCombat &&
+      (!raw?.customImageUrl || raw.customImageUrl.trim() === '') &&
+      (!raw?.backgroundKey || raw.backgroundKey === 'tavern' || raw.backgroundKey === 'custom');
     return {
       ...DEFAULT_TACTICAL_STATE,
       ...(raw || {}),
+      ...(useNoCombatDefaultMap
+        ? {
+            backgroundKey: 'custom' as const,
+            customImageUrl: 'imagens/mapa-grima.jpg',
+            mapImageWidth: raw?.mapImageWidth ?? 1600,
+            mapImageHeight: raw?.mapImageHeight ?? 1200,
+            gridOpacity: raw?.gridOpacity ?? 0,
+          }
+        : {}),
       tokens: Array.isArray(raw?.tokens) ? raw.tokens : [],
       props: Array.isArray(raw?.props) ? raw.props : [],
       walls: Array.isArray(raw?.walls) ? raw.walls : [],
@@ -938,13 +951,14 @@ export default function App() {
       terrainCells: Array.isArray(raw?.terrainCells) ? raw.terrainCells : [],
       markers: Array.isArray(raw?.markers) ? raw.markers : [],
       notes: Array.isArray(raw?.notes) ? raw.notes : [],
+      pins: Array.isArray(raw?.pins) ? raw.pins : [],
       lastTokenPositions:
         raw?.lastTokenPositions && typeof raw.lastTokenPositions === 'object'
           ? raw.lastTokenPositions
           : {},
       fogMask,
     };
-  }, [activeCombat?.tacticalState]);
+  }, [activeCombat?.tacticalState, isNoCombat]);
 
   const saveStorageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeTacticalStateRef = useRef<TacticalState>(activeTacticalState);

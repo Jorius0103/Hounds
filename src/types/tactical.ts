@@ -207,6 +207,16 @@ export interface TacticalNote {
   color?: string;
 }
 
+export interface TacticalPin {
+  id: string;
+  title: string;
+  description?: string;
+  x: number; // Coordenada X relativa à imagem do mapa (px)
+  y: number; // Coordenada Y relativa à imagem do mapa (px)
+  color: string;
+  visibleToPlayers?: boolean; // true = visível para todos; false = apenas Mestre
+}
+
 export interface TacticalState {
   backgroundKey: TacticalBackgroundKey;
   customImageUrl?: string;
@@ -239,6 +249,7 @@ export interface TacticalState {
   terrainCells: TacticalTerrainCell[];
   markers: TacticalMarker[];
   notes?: TacticalNote[]; // Lembretes sutis exclusivos do Mestre no mapa
+  pins?: TacticalPin[]; // Pins de localização colocados pelo Mestre no mapa
   lastTokenPositions?: Record<string, TacticalTokenSavedPosition>;
   zoom?: number;
   panX?: number;
@@ -275,6 +286,7 @@ export const DEFAULT_TACTICAL_STATE: TacticalState = {
   terrainCells: [],
   markers: [],
   notes: [],
+  pins: [],
   lastTokenPositions: {},
   zoom: 1,
   panX: 36,

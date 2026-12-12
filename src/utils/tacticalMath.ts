@@ -987,6 +987,16 @@ export function rotateTacticalState90(tacticalState: TacticalState): Partial<Tac
     };
   });
 
+  // 7b. Pins de localização
+  const newPins = (tacticalState.pins || []).map((pin) => {
+    const p = rotPoint(pin.x, pin.y);
+    return {
+      ...pin,
+      x: p.x,
+      y: p.y,
+    };
+  });
+
   // 8. Células de Terreno
   const newTerrainCells = (tacticalState.terrainCells || []).map((cell) => {
     const coord = rotateGridCoord(cell.x, cell.y);
@@ -1067,6 +1077,7 @@ export function rotateTacticalState90(tacticalState: TacticalState): Partial<Tac
     props: newProps,
     markers: newMarkers,
     notes: newNotes,
+    pins: newPins,
     terrainCells: newTerrainCells,
     ...(newLastTokenPositions !== undefined ? { lastTokenPositions: newLastTokenPositions } : {}),
     fogMask: {

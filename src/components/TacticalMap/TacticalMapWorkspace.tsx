@@ -11,6 +11,7 @@ import {
   TacticalFogMask,
   TacticalFogOp,
   TacticalNote,
+  TacticalPin,
 } from '../../types/tactical';
 import { NPC, UserAccount } from '../../types/rpg';
 import { TacticalToolbar, TacticalToolMode } from './TacticalToolbar';
@@ -43,7 +44,7 @@ import {
   Point,
 } from '../../utils/tacticalMath';
 import { getCombatManeuver, COMBAT_MANEUVERS } from '../../utils/gurps';
-import { findVisibleRulerTargetToken } from '../../utils/mesaPermissions';
+import { findVisibleRulerTargetToken, isPointUnderFogMask } from '../../utils/mesaPermissions';
 import { NpcAvatar, PRESET_AVATARS, PRESET_BG_COLORS, resolveNpcPreset } from '../NpcAvatar';
 
 // Helpers para formatação compacta em linha única das medições: ex. 8(-4) Renato
@@ -86,7 +87,17 @@ import {
   CircleDot,
   Pencil,
   StickyNote,
+  MapPin,
 } from 'lucide-react';
+
+const PIN_COLOR_OPTIONS = [
+  { hex: '#f59e0b', label: 'Âmbar' },
+  { hex: '#ef4444', label: 'Vermelho' },
+  { hex: '#10b981', label: 'Verde' },
+  { hex: '#38bdf8', label: 'Azul' },
+  { hex: '#a855f7', label: 'Roxo' },
+  { hex: '#f43f5e', label: 'Rosa' },
+];
 
 interface TacticalMapWorkspaceProps {
   tacticalState: TacticalState;
@@ -269,6 +280,26 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
   const [dragNoteOffset, setDragNoteOffset] = useState<Point>({ x: 0, y: 0 });
   const [dragNoteStartClient, setDragNoteStartClient] = useState<Point | null>(null);
   const [dragNotePos, setDragNotePos] = useState<{ id: string; x: number; y: number } | null>(null);
+
+  // Pins de localização colocados pelo Mestre no mapa (combates ativos e "Sem combate")
+  const pins = useMemo(() => {
+    return Array.isArray(tacticalState?.pins) ? tacticalState.pins : [];
+  }, [tacticalState?.pins]);
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [isEditingPin, setIsEditingPin] = useState(false);
+  const [editPinTitle, setEditPinTitle] = useState('');
+  const [editPinDescription, setEditPinDescription] = useState('');
+  const [editPinColor, setEditPinColor] = useState('#f59e0b');
+  const [editPinVisible, setEditPinVisible] = useState(true);
+  const [newPinCoords, setNewPinCoords] = useState<Point | null>(null);
+  const [newPinTitle, setNewPinTitle] = useState('');
+  const [newPinDescription, setNewPinDescription] = useState('');
+  const [newPinColor, setNewPinColor] = useState('#f59e0b');
+  const [newPinVisible, setNewPinVisible] = useState(true);
+  const [draggedPinId, setDraggedPinId] = useState<string | null>(null);
+  const [dragPinOffset, setDragPinOffset] = useState<Point>({ x: 0, y: 0 });
+  const [dragPinStartClient, setDragPinStartClient] = useState<Point | null>(null);
+  const [dragPinPos, setDragPinPos] = useState<{ id: string; x: number; y: number } | null>(null);
 
   // Elementos do Cenário / Mobília (Props - Estilo Roll20)
   const [isPropsModalOpen, setIsPropsModalOpen] = useState(false);
@@ -1014,6 +1045,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
         target.closest('select') ||
         target.closest('#tactical-top-toolbar-container') ||
         target.closest('#tactical-gm-note-card') ||
+        target.closest('#tactical-map-pin-card') ||
         target.closest('[role="dialog"]') ||
         target.closest('.modal-content'))
     ) {
@@ -1031,6 +1063,23 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
     if (selectedNoteId && !target?.closest('#tactical-gm-notes') && !target?.closest('#tactical-gm-note-card')) {
       setSelectedNoteId(null);
       setIsEditingNote(false);
+    }
+
+    if (selectedPinId && !target?.closest('#tactical-map-pins') && !target?.closest('#tactical-map-pin-card')) {
+      setSelectedPinId(null);
+      setIsEditingPin(false);
+    }
+
+    // Ferramenta de Pin do Mestre: clique no mapa para posicionar um novo Pin
+    if (activeTool === 'pin' && e.button === 0 && isMaster) {
+      const p = clientToMapCoords(e.clientX, e.clientY);
+      const relX = Math.round(Math.max(12, Math.min(mapW - 12, p.x - mapX)));
+      const relY = Math.round(Math.max(12, Math.min(mapH - 12, p.y - mapY)));
+      setNewPinCoords({ x: relX, y: relY });
+      setNewPinTitle('');
+      setNewPinDescription('');
+      setNewPinVisible(true);
+      return;
     }
 
     if (selectedPropId && !target?.closest('#tactical-props-layer')) {
@@ -1219,6 +1268,18 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (draggedPinId && isMaster) {
+      const p = clientToMapCoords(e.clientX, e.clientY);
+      const nextX = Math.round(Math.max(12, Math.min(mapW - 12, p.x - mapX - dragPinOffset.x)));
+      const nextY = Math.round(Math.max(12, Math.min(mapH - 12, p.y - mapY - dragPinOffset.y)));
+      setDragPinPos((prev) =>
+        prev && prev.id === draggedPinId && prev.x === nextX && prev.y === nextY
+          ? prev
+          : { id: draggedPinId, x: nextX, y: nextY }
+      );
+      return;
+    }
+
     if (draggedNoteId && isMaster && !isPlayerView) {
       const p = clientToMapCoords(e.clientX, e.clientY);
       const nextX = Math.round(p.x - mapX - dragNoteOffset.x);
@@ -1348,6 +1409,31 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
   };
 
   const handleMouseUp = (e?: React.MouseEvent) => {
+    if (draggedPinId) {
+      const movedDist =
+        dragPinStartClient && e
+          ? Math.hypot(e.clientX - dragPinStartClient.x, e.clientY - dragPinStartClient.y)
+          : 0;
+      if (movedDist <= 4) {
+        if (selectedPinId === draggedPinId) {
+          setSelectedPinId(null);
+          setIsEditingPin(false);
+        } else {
+          setSelectedPinId(draggedPinId);
+          setIsEditingPin(false);
+        }
+      } else if (dragPinPos && isMaster) {
+        const updatedPins = pins.map((pin) =>
+          pin.id === dragPinPos.id ? { ...pin, x: dragPinPos.x, y: dragPinPos.y } : pin
+        );
+        onUpdateTacticalState({ pins: updatedPins });
+      }
+      setDraggedPinId(null);
+      setDragPinPos(null);
+      setDragPinStartClient(null);
+      return;
+    }
+
     if (draggedNoteId) {
       const movedDist =
         dragNoteStartClient && e
@@ -1543,6 +1629,84 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
     setDragNoteOffset({ x: relX - note.x, y: relY - note.y });
     setDragNoteStartClient({ x: e.clientX, y: e.clientY });
     setDragNotePos({ id: note.id, x: note.x, y: note.y });
+  };
+
+  // Handlers de Pins de Localização no Mapa (Mestre coloca/edita/move/remove; Jogadores visualizam os públicos)
+  const handleCreatePin = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!isMaster || !newPinCoords) return;
+    const title = newPinTitle.trim();
+    if (!title) return;
+    const newPin: TacticalPin = {
+      id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      description: newPinDescription.trim(),
+      x: newPinCoords.x,
+      y: newPinCoords.y,
+      color: newPinColor || '#f59e0b',
+      visibleToPlayers: newPinVisible,
+    };
+    onUpdateTacticalState({ pins: [...pins, newPin] });
+    setNewPinCoords(null);
+    setNewPinTitle('');
+    setNewPinDescription('');
+    setSelectedPinId(newPin.id);
+    setIsEditingPin(false);
+    setActiveTool('select');
+  };
+
+  const handleSaveEditPin = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!isMaster || !selectedPinId) return;
+    const title = editPinTitle.trim();
+    if (!title) return;
+    const updatedPins = pins.map((pin) =>
+      pin.id === selectedPinId
+        ? {
+            ...pin,
+            title,
+            description: editPinDescription.trim(),
+            color: editPinColor || pin.color,
+            visibleToPlayers: editPinVisible,
+          }
+        : pin
+    );
+    onUpdateTacticalState({ pins: updatedPins });
+    setIsEditingPin(false);
+  };
+
+  const handleTogglePinVisibility = (pinId: string) => {
+    if (!isMaster) return;
+    const updatedPins = pins.map((pin) =>
+      pin.id === pinId ? { ...pin, visibleToPlayers: pin.visibleToPlayers === false ? true : false } : pin
+    );
+    onUpdateTacticalState({ pins: updatedPins });
+  };
+
+  const handleDeletePin = (pinId: string) => {
+    if (!isMaster) return;
+    onUpdateTacticalState({ pins: pins.filter((pin) => pin.id !== pinId) });
+    if (selectedPinId === pinId) {
+      setSelectedPinId(null);
+      setIsEditingPin(false);
+    }
+  };
+
+  const handlePinMouseDown = (e: React.MouseEvent, pin: TacticalPin) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (!isMaster) {
+      setSelectedPinId((prev) => (prev === pin.id ? null : pin.id));
+      return;
+    }
+    const p = clientToMapCoords(e.clientX, e.clientY);
+    const relX = p.x - mapX;
+    const relY = p.y - mapY;
+    setDraggedPinId(pin.id);
+    setDragPinOffset({ x: relX - pin.x, y: relY - pin.y });
+    setDragPinStartClient({ x: e.clientX, y: e.clientY });
+    setDragPinPos({ id: pin.id, x: pin.x, y: pin.y });
   };
 
   // Zoom helpers locais
@@ -2228,6 +2392,10 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
           setDraggedNoteId(null);
           setDragNotePos(null);
         }
+        if (draggedPinId) {
+          setDraggedPinId(null);
+          setDragPinPos(null);
+        }
         setMouseMapPos(null);
         if (draggedTokenId) {
           setDraggedTokenId(null);
@@ -2302,6 +2470,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
             setIsNewNoteModalOpen(true);
           }}
           notesCount={notes.length}
+          pinsCount={pins.length}
           currentUserRole={currentUserRole}
           onOpenPlayerPermissions={onOpenPlayerPermissions}
           editorCount={editorCount}
@@ -4040,6 +4209,97 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
             </g>
           )}
 
+          {/* PINS DE LOCALIZAÇÃO NO MAPA (Mestre cria/move/edita; Jogadores visualizam os públicos fora da névoa) */}
+          {pins.length > 0 && (
+            <g id="tactical-map-pins">
+              {pins.map((pin) => {
+                const isPublic = pin.visibleToPlayers !== false;
+                if (isPlayerView) {
+                  if (!isPublic) return null;
+                  if (
+                    tacticalState.fogMask &&
+                    isPointUnderFogMask({ x: pin.x, y: pin.y }, tacticalState.fogMask, false)
+                  ) {
+                    return null;
+                  }
+                }
+                const isDraggingThis = draggedPinId === pin.id && dragPinPos?.id === pin.id;
+                const posX = mapX + (isDraggingThis ? dragPinPos.x : pin.x);
+                const posY = mapY + (isDraggingThis ? dragPinPos.y : pin.y);
+                const isSelected = selectedPinId === pin.id;
+                const pinColor = pin.color || '#f59e0b';
+                const safeTitle = typeof pin.title === 'string' ? pin.title : '';
+                const displayTitle =
+                  safeTitle.length > 26 ? `${safeTitle.slice(0, 25)}…` : safeTitle;
+                const pillWidth = Math.max(48, Math.min(180, Math.ceil(displayTitle.length * 5.6) + 18));
+
+                return (
+                  <g
+                    key={pin.id}
+                    transform={`translate(${posX}, ${posY})`}
+                    pointerEvents="auto"
+                    onMouseDown={(e) => handlePinMouseDown(e, pin)}
+                    onClick={(e) => e.stopPropagation()}
+                    className={isDraggingThis ? 'cursor-grabbing' : 'cursor-pointer'}
+                    opacity={!isPublic ? (isSelected || isDraggingThis ? 0.92 : 0.72) : 1}
+                  >
+                    <title>
+                      {isMaster
+                        ? `${safeTitle}${!isPublic ? ' (Apenas Mestre)' : ''} — Clique para ver/editar • Arraste para mover`
+                        : `${safeTitle} — Clique para ver detalhes`}
+                    </title>
+                    {/* Sombra na base do pin */}
+                    <ellipse cx="0" cy="1" rx="6" ry="2.5" fill="rgba(2, 6, 23, 0.55)" />
+                    {/* Corpo do Pin em gota (ponta exatamente em 0,0) */}
+                    <path
+                      d="M 0 0 C -5.5 -6.5 -10.5 -11.5 -10.5 -17.5 A 10.5 10.5 0 1 1 10.5 -17.5 C 10.5 -11.5 5.5 -6.5 0 0 Z"
+                      fill={pinColor}
+                      stroke={isSelected ? '#ffffff' : '#020617'}
+                      strokeWidth={isSelected ? 2 : 1.5}
+                      strokeDasharray={!isPublic ? '3,2' : undefined}
+                    />
+                    {/* Miolo do pin */}
+                    <circle
+                      cx="0"
+                      cy="-17.5"
+                      r="3.8"
+                      fill={!isPublic ? '#0f172a' : '#ffffff'}
+                      fillOpacity={!isPublic ? 0.85 : 0.95}
+                    />
+                    {/* Etiqueta compacta acima do pin */}
+                    {displayTitle && (
+                      <g transform="translate(0, -37)">
+                        <rect
+                          x={-pillWidth / 2}
+                          y="-9"
+                          width={pillWidth}
+                          height="18"
+                          rx="5"
+                          fill="#020617"
+                          fillOpacity={isSelected ? 0.96 : 0.86}
+                          stroke={isSelected ? '#ffffff' : pinColor}
+                          strokeWidth={isSelected ? 1.5 : 1}
+                          strokeDasharray={!isPublic ? '3,2' : undefined}
+                        />
+                        <text
+                          x="0"
+                          y="0"
+                          dominantBaseline="central"
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="700"
+                          fill="#f8fafc"
+                        >
+                          {displayTitle}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
           {/* LEMBRETES SUTIS DO MESTRE (100% INVISÍVEIS PARA OS JOGADORES) */}
           {isMaster && !isPlayerView && notes.length > 0 && (
             <g id="tactical-gm-notes">
@@ -4666,6 +4926,316 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
             }}
             className="absolute left-0.5 right-0.5 bg-slate-500 hover:bg-amber-500 active:bg-amber-400 rounded-full cursor-grab active:cursor-grabbing transition-colors shadow-sm"
           />
+        </div>
+      )}
+
+      {/* AVISO DISCRETO QUANDO A FERRAMENTA PIN ESTÁ ATIVA */}
+      {isMaster && activeTool === 'pin' && !newPinCoords && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/90 border border-sky-500/60 text-sky-200 text-xs font-semibold shadow-xl backdrop-blur-md"
+        >
+          <MapPin size={13} className="text-sky-400" />
+          <span>Clique em qualquer ponto do mapa para colocar um Pin</span>
+          <button
+            type="button"
+            onClick={() => setActiveTool('select')}
+            className="ml-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer"
+          >
+            Sair
+          </button>
+        </div>
+      )}
+
+      {/* CARD FLUTUANTE DO PIN SELECIONADO (Mestre edita/alterna visibilidade/exclui; Jogador lê) */}
+      {selectedPinId && (() => {
+        const activePin = pins.find((p) => p.id === selectedPinId);
+        if (!activePin) return null;
+        const isPublic = activePin.visibleToPlayers !== false;
+        if (isPlayerView && !isPublic) return null;
+        return (
+          <div
+            id="tactical-map-pin-card"
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseUp={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            className="absolute bottom-14 right-4 z-40 w-80 max-w-[calc(100vw-2rem)] bg-slate-950/95 backdrop-blur-md border border-sky-500/50 rounded-xl shadow-2xl p-3.5 text-slate-100"
+          >
+            {isMaster && isEditingPin ? (
+              <form onSubmit={handleSaveEditPin} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
+                  <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                    <MapPin size={13} />
+                    Editar Pin
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingPin(false)}
+                    className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 cursor-pointer"
+                    title="Cancelar edição"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">
+                    Título
+                  </label>
+                  <input
+                    type="text"
+                    value={editPinTitle}
+                    onChange={(e) => setEditPinTitle(e.target.value)}
+                    placeholder="Ex: Taverna do Porto..."
+                    maxLength={80}
+                    required
+                    autoFocus
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 focus:border-sky-500 focus:outline-none text-xs text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">
+                    Descrição (opcional)
+                  </label>
+                  <textarea
+                    value={editPinDescription}
+                    onChange={(e) => setEditPinDescription(e.target.value)}
+                    placeholder="Detalhes do local..."
+                    rows={3}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 focus:border-sky-500 focus:outline-none text-xs text-slate-100 resize-y"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">
+                    Cor do Pin
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {PIN_COLOR_OPTIONS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => setEditPinColor(c.hex)}
+                        title={c.label}
+                        className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                          editPinColor === c.hex ? 'ring-2 ring-white scale-110' : 'opacity-75 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={editPinVisible}
+                    onChange={(e) => setEditPinVisible(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-900 accent-sky-500"
+                  />
+                  <span>Visível para os jogadores</span>
+                </label>
+                <div className="flex items-center justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingPin(false)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!editPinTitle.trim()}
+                    className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Salvar
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-800">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MapPin size={14} style={{ color: activePin.color || '#f59e0b' }} className="shrink-0" />
+                    <span className="text-xs font-bold text-slate-100 break-words">
+                      {activePin.title}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isMaster && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePinVisibility(activePin.id)}
+                          className={`p-1 rounded hover:bg-slate-800 cursor-pointer ${
+                            isPublic ? 'text-emerald-400' : 'text-slate-400 hover:text-amber-300'
+                          }`}
+                          title={isPublic ? 'Visível para jogadores (clique para ocultar)' : 'Apenas Mestre (clique para exibir aos jogadores)'}
+                        >
+                          {isPublic ? <Eye size={13} /> : <EyeOff size={13} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditPinTitle(activePin.title);
+                            setEditPinDescription(activePin.description || '');
+                            setEditPinColor(activePin.color || '#f59e0b');
+                            setEditPinVisible(isPublic);
+                            setIsEditingPin(true);
+                          }}
+                          className="p-1 text-slate-400 hover:text-sky-300 rounded hover:bg-slate-800 cursor-pointer"
+                          title="Editar Pin"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePin(activePin.id)}
+                          className="p-1 text-slate-400 hover:text-rose-400 rounded hover:bg-slate-800 cursor-pointer"
+                          title="Excluir Pin"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPinId(null)}
+                      className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 cursor-pointer"
+                      title="Fechar"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+                {isMaster && (
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                        isPublic
+                          ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
+                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {isPublic ? 'Visível para jogadores' : 'Oculto (apenas Mestre)'}
+                    </span>
+                  </div>
+                )}
+                <div className="text-xs text-slate-300 whitespace-pre-wrap break-words max-h-56 overflow-y-auto leading-relaxed">
+                  {activePin.description ? (
+                    activePin.description
+                  ) : (
+                    <span className="italic text-slate-500">Sem descrição adicional.</span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* MODAL PARA CRIAR NOVO PIN NO MAPA (MESTRE) */}
+      {isMaster && newPinCoords && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseUp={(e) => e.stopPropagation()}
+          onClick={() => setNewPinCoords(null)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-slate-900 border border-sky-500/40 rounded-2xl shadow-2xl p-4 text-slate-100"
+          >
+            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <MapPin size={16} className="text-sky-400" />
+                <h3 className="text-sm font-bold text-slate-100">Novo Pin no Mapa</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewPinCoords(null)}
+                className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleCreatePin} className="space-y-3">
+              <div>
+                <label className="block text-[11px] uppercase font-bold text-slate-400 mb-1">
+                  Título do Pin
+                </label>
+                <input
+                  type="text"
+                  value={newPinTitle}
+                  onChange={(e) => setNewPinTitle(e.target.value)}
+                  placeholder="Ex: Porto de Gríma, Taverna, Armadilha..."
+                  maxLength={80}
+                  required
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-sky-500 focus:outline-none text-xs text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase font-bold text-slate-400 mb-1">
+                  Descrição (opcional)
+                </label>
+                <textarea
+                  value={newPinDescription}
+                  onChange={(e) => setNewPinDescription(e.target.value)}
+                  placeholder="Detalhes ou anotações sobre este ponto do mapa..."
+                  rows={3}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-sky-500 focus:outline-none text-xs text-slate-100 resize-y"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase font-bold text-slate-400 mb-1.5">
+                  Cor do Pin
+                </label>
+                <div className="flex items-center gap-2">
+                  {PIN_COLOR_OPTIONS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      onClick={() => setNewPinColor(c.hex)}
+                      title={c.label}
+                      className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                        newPinColor === c.hex ? 'ring-2 ring-white scale-110' : 'opacity-75 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={newPinVisible}
+                  onChange={(e) => setNewPinVisible(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950 accent-sky-500"
+                />
+                <span>Visível para os jogadores</span>
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setNewPinCoords(null)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={!newPinTitle.trim()}
+                  className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={13} />
+                  Colocar Pin
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

@@ -31,12 +31,13 @@ import {
   Minus,
   FileImage,
   StickyNote,
+  MapPin,
 } from 'lucide-react';
 import { rotateTacticalState90, clampHexSize } from '../../utils/tacticalMath';
 import { UserAccount } from '../../types/rpg';
 import { ConfirmModal } from '../ConfirmModal';
 
-export type TacticalToolMode = 'select' | 'ruler' | 'area' | 'fog';
+export type TacticalToolMode = 'select' | 'ruler' | 'area' | 'fog' | 'pin';
 
 interface TacticalToolbarProps {
   tacticalState: TacticalState;
@@ -95,6 +96,7 @@ interface TacticalToolbarProps {
   propsCount?: number;
   onOpenNewNoteModal?: () => void;
   notesCount?: number;
+  pinsCount?: number;
   isLogCollapsed?: boolean;
   onToggleLogCollapse?: () => void;
 }
@@ -133,6 +135,7 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
   onSetAreaRadius,
   onOpenNewNoteModal,
   notesCount = 0,
+  pinsCount = 0,
 }) => {
   const [mapConfigOpen, setMapConfigOpen] = useState(false);
   const [fogConfirmAction, setFogConfirmAction] = useState<'reveal-all' | 'hide-all' | null>(null);
@@ -340,6 +343,31 @@ export const TacticalToolbar: React.FC<TacticalToolbarProps> = React.memo(({
 
           {isMaster && (
             <>
+              <button
+                type="button"
+                onClick={() => onSelectTool(activeTool === 'pin' ? 'select' : 'pin')}
+                className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold transition-all ${
+                  activeTool === 'pin'
+                    ? 'bg-sky-500 text-slate-950 shadow-sm font-bold'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+                title="Colocar Pin no mapa (clique no local desejado para adicionar)"
+              >
+                <MapPin size={13} />
+                <span>Pin</span>
+                {pinsCount > 0 && (
+                  <span
+                    className={`text-[10px] px-1 rounded-full font-mono font-bold ${
+                      activeTool === 'pin'
+                        ? 'bg-slate-950/20 text-slate-950'
+                        : 'bg-sky-500/20 text-sky-300'
+                    }`}
+                  >
+                    {pinsCount}
+                  </span>
+                )}
+              </button>
+
               {activeLayer === 'map' ? (
                 <>
                   <button
