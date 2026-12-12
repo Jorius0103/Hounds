@@ -10,7 +10,15 @@ import {
 } from './utils/presets';
 import { createNewNpc, DEFAULT_CONDITIONS, getNextIncrementalName, isSameLocation, normalizeLocationKey, COMBAT_MANEUVERS, BODY_PARTS_CONFIG, LIMB_RELATED_KEYS } from './utils/gurps';
 import { onlineSyncService, SyncStatus, RemoteSyncPayload } from './utils/onlineSync';
-import { sanitizeCombatForSync, sanitizeNpcForSync, sanitizeUsersForSync } from './utils/mesaPermissions';
+import {
+  sanitizeCombatForSync,
+  sanitizeNpcForSync,
+  sanitizeUsersForSync,
+  getPlayerEditMode,
+  isCharacterOwnedByUser,
+  PlayerEditMode,
+  setUserEditModeInList,
+} from './utils/mesaPermissions';
 import { TopNav, ViewMode } from './components/TopNav';
 import { NpcListBar } from './components/NpcListBar';
 import { NpcDetailView } from './components/NpcDetailView';
@@ -3804,27 +3812,7 @@ export default function App() {
     setLoginModalOpen(true);
   };
 
-  const handleTogglePlayerPermission = (userId: string) => {
-    const targetUser = users.find((u) => u.id === userId || u.name === userId);
-    const targetId = targetUser ? targetUser.id : userId;
-    const targetName = targetUser ? targetUser.name : null;
-
-    const exists = editorUserIds.some((x) => {
-      const s = String(x || '').toLowerCase().trim();
-      const qid = String(targetId || '').toLowerCase().trim();
-      const qnm = String(targetName || '').toLowerCase().trim();
-      return s === qid || (qnm && s === qnm) || s === qid.replace(/^user-/, '') || qid === `user-${s}`;
-    });
-
-    const next = exists
-      ? editorUserIds.filter((x) => {
-          const s = String(x || '').toLowerCase().trim();
-          const qid = String(targetId || '').toLowerCase().trim();
-          const qnm = String(targetName || '').toLowerCase().trim();
-          return !(s === qid || (qnm && s === qnm) || s === qid.replace(/^user-/, '') || qid === `user-${s}`);
-        })
-      : [...editorUserIds, targetId, ...(targetName && targetName !== targetId ? [targetName] : [])];
-
+  const persistAndSyncEditors = (next: string[]) => {
     setEditorUserIds(next);
     stateRef.current.editorUserIds = next;
     try {
@@ -3845,13 +3833,35 @@ export default function App() {
         );
       }
     } catch {}
-    const updatedCombats = combats.map((c) => ({ ...c, editorUserIds: next }));
-    setCombats(updatedCombats);
+    const currentCombats = stateRef.current.combats || combats;
+    const updatedCombats = currentCombats.map((c) => ({ ...c, editorUserIds: next }));
     stateRef.current.combats = updatedCombats;
+    setCombats(updatedCombats);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedCombats));
     } catch {}
     broadcastSync(updatedCombats);
+  };
+
+  const handleSetPlayerPermissionMode = (userId: string, mode: PlayerEditMode) => {
+    const targetUser = users.find((u) => u.id === userId || u.name === userId);
+    const targetId = targetUser ? targetUser.id : userId;
+    const targetName = targetUser ? targetUser.name : null;
+
+    const next = setUserEditModeInList(
+      editorUserIds,
+      { id: targetId, name: targetName },
+      mode
+    );
+    persistAndSyncEditors(next);
+  };
+
+  const handleTogglePlayerPermission = (userId: string) => {
+    const targetUser = users.find((u) => u.id === userId || u.name === userId);
+    const targetId = targetUser ? targetUser.id : userId;
+    const targetName = targetUser ? targetUser.name : null;
+    const currentMode = getPlayerEditMode({ id: targetId, name: targetName || undefined }, editorUserIds);
+    handleSetPlayerPermissionMode(userId, currentMode === 'editor' ? 'spectator' : 'editor');
   };
 
   // Habilita ou retira a edição de todos os jogadores de uma vez (id e nome, como no Toggle individual)
@@ -5595,22 +5605,15 @@ export default function App() {
     (weapon?: Weapon | null) => setWeaponModalState({ isOpen: true, weapon: weapon || null }),
     []
   );
-  const isEditor = Boolean(
-    currentUser &&
-      effectiveEditorIds.some((x) => {
-        const s = String(x).toLowerCase().trim();
-        const cid = String(currentUser.id || '').toLowerCase().trim();
-        const cnm = String(currentUser.name || '').toLowerCase().trim();
-        const sC = s.replace(/^user-/, '');
-        const cidC = cid.replace(/^user-/, '');
-        const cnmC = cnm.replace(/^user-/, '');
-        if (!sC) return false;
-        const matchesId = Boolean(cid && cidC) && (s === cid || sC === cidC || cid === `user-${sC}`);
-        const matchesName = Boolean(cnm && cnmC) && (s === cnm || sC === cnmC || s === `user-${cnmC}`);
-        return matchesId || matchesName;
-      })
+  const currentPlayerEditMode: PlayerEditMode = useMemo(
+    () => (isMaster ? 'editor' : getPlayerEditMode(currentUser, effectiveEditorIds)),
+    [isMaster, currentUser, effectiveEditorIds]
   );
+  const isEditor = !isMaster && currentPlayerEditMode === 'editor';
+  const isSelfEditor = !isMaster && currentPlayerEditMode === 'self';
   const canEditCurrent = isMaster || isEditor;
+  const canEditSelectedNpc =
+    isMaster || isEditor || (isSelfEditor && isCharacterOwnedByUser(selectedNpc, currentUser));
   const isPlayerUser = !isMaster;
   const effectiveRole: MesaRole = isMaster ? 'mestre' : canEditCurrent ? 'jogador' : 'visualizador';
 
@@ -5886,7 +5889,7 @@ export default function App() {
                   onRemoveAffectedSpell={stableRemoveAffectedSpell}
                   isPlayerUser={isPlayerUser}
                   currentUserRole={effectiveRole}
-                  hasEditPermission={canEditCurrent}
+                  hasEditPermission={canEditSelectedNpc}
                   currentRound={effectiveRound}
                   conditions={conditions}
                   users={users}
@@ -5987,6 +5990,7 @@ export default function App() {
         users={users}
         editorUserIds={effectiveEditorIds}
         onTogglePermission={handleTogglePlayerPermission}
+        onSetPermissionMode={handleSetPlayerPermissionMode}
         onSetAllPermissions={handleSetAllPlayerPermissions}
         characters={players}
         onLinkCharacter={handleLinkCharacterToUser}

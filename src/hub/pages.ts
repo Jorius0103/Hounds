@@ -31,6 +31,7 @@ import {UsersPage} from './paginas/Usuarios';
 import {AdvantagePage} from './paginas/Vantagem';
 import {AdvantagesPage} from './paginas/Vantagens';
 import {TabuleiroPage} from './paginas/Tabuleiro';
+import {FinanceiroPage} from './paginas/Financeiro';
 
 // Os dados vêm de useHub() (src/hub/data.ts); a rota, daqui. O estado de interface de uma página (busca,
 // confirmações, caixas abertas) fica no próprio componente: a casca o remonta a cada item (HubApp.tsx).
@@ -73,8 +74,9 @@ export const PAGES: Partial<Record<string, ComponentType<HubPageProps>>> = {
   improvements: ImprovementsPage,
   improvement: ImprovementPage,
   tabuleiro: TabuleiroPage,
+  financeiro: FinanceiroPage,
 };
 
 // As listas longas de cartões usam a largura da tela (a classe wide do .page-inner), como a ficha que o renderPage de
 // js/app.js marca.
-export const WIDE_PAGES = new Set(['spells', 'advs', 'perks', 'disadvs', 'skills', 'combat', 'weapons', 'armors', 'items', 'improvements']);
+export const WIDE_PAGES = new Set(['spells', 'advs', 'perks', 'disadvs', 'skills', 'combat', 'weapons', 'armors', 'items', 'improvements', 'financeiro']);

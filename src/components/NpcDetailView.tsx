@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { NPC, Weapon, Spell, ParryEntry, BodyArmorLocation, ExtraItem, MesaRole, ArmorKit, ConditionDefinition, ActiveSpell, AffectedSpell, UserAccount } from '../types/rpg';
+import { NPC, Weapon, Spell, ParryEntry, BodyArmorLocation, ExtraItem, ExtraItemCategory, MesaRole, ArmorKit, ConditionDefinition, ActiveSpell, AffectedSpell, UserAccount } from '../types/rpg';
 import { NpcAvatar } from './NpcAvatar';
 import { useIsPlayerOnline } from '../hooks/useOnlinePresence';
 import {
@@ -60,6 +60,7 @@ import {
   Search,
   BookOpen,
   GripVertical,
+  FlaskConical,
 } from 'lucide-react';
 import { ArmorSearchModal } from './ArmorSearchModal';
 import { MODAL_BACKDROP_STYLE, modalCardStyle } from './modalStyles';
@@ -70,6 +71,7 @@ const getItemIcon = (name: string, category?: string) => {
   if (cat === 'mana') return <Sparkles size={14} className="text-cyan-400 shrink-0" />;
   if (cat === 'shield') return <Shield size={14} className="text-emerald-400 shrink-0" />;
   if (cat === 'arrows') return <Target size={14} className="text-amber-400 shrink-0" />;
+  if (cat === 'reagents') return <FlaskConical size={14} className="text-purple-400 shrink-0" />;
   if (cat === 'other') return <Package size={14} className="text-slate-400 shrink-0" />;
 
   const lower = (name || '').toLowerCase();
@@ -81,6 +83,9 @@ const getItemIcon = (name: string, category?: string) => {
   }
   if (lower.includes('escudo') || lower.includes('shield') || lower.includes('defesa')) {
     return <Shield size={14} className="text-emerald-400 shrink-0" />;
+  }
+  if (lower.includes('reagente')) {
+    return <FlaskConical size={14} className="text-purple-400 shrink-0" />;
   }
   return <Package size={14} className="text-slate-400 shrink-0" />;
 };
@@ -1176,8 +1181,8 @@ export const NpcDetailView: React.FC<NpcDetailViewProps> = React.memo(({
     });
   };
 
-  // Gerenciamento de Itens Extras (Flechas, Pedras de Mana, Escudos, etc.)
-  const handleAddExtraItem = (preset?: { name: string; max: number; category?: 'mana' | 'shield' | 'arrows' | 'other' }) => {
+  // Gerenciamento de Itens Extras (Flechas, Pedras de Mana, Escudos, Reagentes, etc.)
+  const handleAddExtraItem = (preset?: { name: string; max: number; category?: ExtraItemCategory }) => {
     if (!isMaster) return;
     const newItem: ExtraItem = {
       id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -3017,6 +3022,14 @@ export const NpcDetailView: React.FC<NpcDetailViewProps> = React.memo(({
                   </button>
                   <button
                     type="button"
+                    onClick={() => handleAddExtraItem({ name: 'Reagentes', max: 10, category: 'reagents' })}
+                    className="text-[10px] font-bold text-purple-300 bg-purple-950/60 hover:bg-purple-900/60 border border-purple-800/60 px-2 py-0.5 rounded-lg transition-colors"
+                    title="Cadastrar Reagentes (Total: 10)"
+                  >
+                    + Reagentes
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleAddExtraItem()}
                     className="p-1 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors"
                     title="Adicionar outro recurso personalizado"
@@ -3052,7 +3065,7 @@ export const NpcDetailView: React.FC<NpcDetailViewProps> = React.memo(({
                   >
                     {/* Nome do Item com Ícone */}
                     <div className="flex-1 min-w-0 flex items-center gap-1.5">
-                      {!isViewer && (
+                      {!isViewer ? (
                         <>
                           <button
                             type="button"
@@ -3078,6 +3091,18 @@ export const NpcDetailView: React.FC<NpcDetailViewProps> = React.memo(({
                             <Star size={13} className={item.isFavorite ? 'fill-amber-400' : ''} />
                           </button>
                         </>
+                      ) : (
+                        <span
+                          className={`w-6 h-6 rounded flex items-center justify-center shrink-0 cursor-default select-none ${
+                            item.isFavorite
+                              ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50'
+                              : 'bg-slate-900/60 text-slate-600 border border-slate-800/60'
+                          }`}
+                          title={item.isFavorite ? 'Item favorito (somente visualização)' : 'Não favoritado (somente visualização)'}
+                          aria-label={item.isFavorite ? 'Item favorito' : 'Não favoritado'}
+                        >
+                          <Star size={13} className={item.isFavorite ? 'fill-amber-400' : ''} />
+                        </span>
                       )}
                       {getItemIcon(item.name, item.category)}
                       <input
@@ -3094,32 +3119,37 @@ export const NpcDetailView: React.FC<NpcDetailViewProps> = React.memo(({
                     <div className="shrink-0">
                       {isMaster ? (
                         <select
-                          value={item.category || (item.name.toLowerCase().includes('mana') || item.name.toLowerCase().includes('pedra') ? 'mana' : item.name.toLowerCase().includes('escudo') ? 'shield' : item.name.toLowerCase().includes('flecha') ? 'arrows' : 'other')}
-                          onChange={(e) => handleUpdateExtraItem(item.id, { category: e.target.value as any })}
+                          value={item.category || (item.name.toLowerCase().includes('mana') || item.name.toLowerCase().includes('pedra') ? 'mana' : item.name.toLowerCase().includes('escudo') ? 'shield' : item.name.toLowerCase().includes('flecha') ? 'arrows' : item.name.toLowerCase().includes('reagente') ? 'reagents' : 'other')}
+                          onChange={(e) => handleUpdateExtraItem(item.id, { category: e.target.value as ExtraItemCategory })}
                           className="bg-slate-900 border border-slate-750 text-[10px] text-slate-300 font-semibold rounded-md px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-amber-500"
                           title="Categoria do recurso"
                         >
                           <option value="mana">Pedra de Mana</option>
                           <option value="shield">Escudo</option>
                           <option value="arrows">Flechas</option>
+                          <option value="reagents">Reagentes</option>
                           <option value="other">Outros</option>
                         </select>
                       ) : (
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold border ${
-                          item.category === 'mana' || item.name.toLowerCase().includes('mana') || item.name.toLowerCase().includes('pedra')
+                          item.category === 'mana' || (!item.category && (item.name.toLowerCase().includes('mana') || item.name.toLowerCase().includes('pedra')))
                             ? 'bg-cyan-950/80 border-cyan-800 text-cyan-300'
-                            : item.category === 'shield' || item.name.toLowerCase().includes('escudo')
+                            : item.category === 'shield' || (!item.category && item.name.toLowerCase().includes('escudo'))
                             ? 'bg-emerald-950/80 border-emerald-800 text-emerald-300'
-                            : item.category === 'arrows' || item.name.toLowerCase().includes('flecha')
+                            : item.category === 'arrows' || (!item.category && item.name.toLowerCase().includes('flecha'))
                             ? 'bg-amber-950/80 border-amber-800 text-amber-300'
+                            : item.category === 'reagents' || (!item.category && item.name.toLowerCase().includes('reagente'))
+                            ? 'bg-purple-950/80 border-purple-800 text-purple-300'
                             : 'bg-slate-900 border-slate-800 text-slate-400'
                         }`}>
-                          {item.category === 'mana' || item.name.toLowerCase().includes('mana') || item.name.toLowerCase().includes('pedra')
+                          {item.category === 'mana' || (!item.category && (item.name.toLowerCase().includes('mana') || item.name.toLowerCase().includes('pedra')))
                             ? 'Pedra de Mana'
-                            : item.category === 'shield' || item.name.toLowerCase().includes('escudo')
+                            : item.category === 'shield' || (!item.category && item.name.toLowerCase().includes('escudo'))
                             ? 'Escudo'
-                            : item.category === 'arrows' || item.name.toLowerCase().includes('flecha')
+                            : item.category === 'arrows' || (!item.category && item.name.toLowerCase().includes('flecha'))
                             ? 'Flechas'
+                            : item.category === 'reagents' || (!item.category && item.name.toLowerCase().includes('reagente'))
+                            ? 'Reagentes'
                             : 'Outros'}
                         </span>
                       )}

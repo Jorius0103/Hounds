@@ -55,6 +55,7 @@ function parseRoute() {
   if (p[0] === 'melhoramentos') return { page: 'improvements', node: 'improvements' };
   if (p[0] === 'melhoramento' && p[1]) return { page: 'improvement', improvementId: p[1], node: 'impr:' + p[1] };
   if (p[0] === 'mesa') return { page: 'mesa', node: 'mesa' };
+  if (p[0] === 'financeiro') return { page: 'financeiro', node: 'financeiro' };
   if (p[0] === 'tabuleiro' && !p[1]) return { page: 'tabuleiro', node: 'tabuleiro' };
   if (p[0] === 'tabuleiros' || p[0] === 'tabuleiro-roll20') return { page: 'boards', node: 'boards' };
   if (p[0] === 'tabuleiro' && p[1]) return { page: 'board', boardId: p[1], node: 'board:' + p[1] };
@@ -66,7 +67,7 @@ function parseRoute() {
   return null;
 }
 function hrefFor(node) {
-  if (node === 'mesa' || node === 'maps' || node === 'locais') return '#' + node;
+  if (node === 'mesa' || node === 'financeiro' || node === 'maps' || node === 'locais') return '#' + node;
   if (node.indexOf('map:') === 0) return '#map~' + encodeURIComponent(node.slice(4));
   if (node.indexOf('loc:') === 0) return '#local~' + encodeURIComponent(node.slice(4));
   if (node === 'chars') return '#personagens';

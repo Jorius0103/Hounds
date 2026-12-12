@@ -96,7 +96,7 @@ export interface TurnActionsTracker {
   notes?: string;
 }
 
-export type ExtraItemCategory = 'mana' | 'shield' | 'arrows' | 'other';
+export type ExtraItemCategory = 'mana' | 'shield' | 'arrows' | 'reagents' | 'other';
 
 export interface ExtraItem {
   id: string;

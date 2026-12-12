@@ -15,6 +15,7 @@ import {
   Star,
   Package,
   Sword,
+  FlaskConical,
 } from 'lucide-react';
 import { NPC, MesaRole, UserAccount } from '../types/rpg';
 import {
@@ -43,6 +44,7 @@ function getItemIcon(name: string, category?: string) {
   if (cat === 'mana' || cat === 'mana_stone') return <Sparkles size={11} className="text-cyan-400 shrink-0" />;
   if (cat === 'shield') return <Shield size={11} className="text-emerald-400 shrink-0" />;
   if (cat === 'arrows' || cat === 'arrow') return <Target size={11} className="text-amber-400 shrink-0" />;
+  if (cat === 'reagents') return <FlaskConical size={11} className="text-purple-400 shrink-0" />;
   if (cat === 'other') return <Package size={11} className="text-slate-400 shrink-0" />;
 
   const lower = (name || '').toLowerCase();
@@ -54,6 +56,9 @@ function getItemIcon(name: string, category?: string) {
   }
   if (lower.includes('escudo') || lower.includes('shield') || lower.includes('defesa')) {
     return <Shield size={11} className="text-emerald-400 shrink-0" />;
+  }
+  if (lower.includes('reagente')) {
+    return <FlaskConical size={11} className="text-purple-400 shrink-0" />;
   }
   return <Package size={11} className="text-slate-400 shrink-0" />;
 }

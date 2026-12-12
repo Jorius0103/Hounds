@@ -234,3 +234,104 @@ export function sanitizeOutgoingSyncPayload<
   }
   return next;
 }
+
+/**
+ * Modos de permissão de edição de um jogador na Mesa de RPG:
+ * - 'spectator': Espectador (somente leitura)
+ * - 'self': Autoedição (edita apenas o(s) próprio(s) personagem(ns) vinculado(s))
+ * - 'editor': Editor (edita todos os personagens e controles liberados de edição)
+ *
+ * A persistência reaproveita `editorUserIds` (sincronizado pelo hub/Supabase em
+ * `gurps_combat_master_editors_v1`) usando o prefixo `self:` para entradas de Autoedição.
+ */
+export type PlayerEditMode = 'spectator' | 'self' | 'editor';
+
+export const SELF_EDITOR_PREFIX = 'self:';
+
+function matchesUserEntry(rawToken: string, user?: { id?: string; name?: string } | null): boolean {
+  if (!user || !rawToken) return false;
+  const s = String(rawToken).toLowerCase().trim();
+  const cid = String(user.id || '').toLowerCase().trim();
+  const cnm = String(user.name || '').toLowerCase().trim();
+  const sC = s.replace(/^user-/, '');
+  const cidC = cid.replace(/^user-/, '');
+  const cnmC = cnm.replace(/^user-/, '');
+  if (!sC) return false;
+  const matchesId = Boolean(cid && cidC) && (s === cid || sC === cidC || cid === `user-${sC}`);
+  const matchesName = Boolean(cnm && cnmC) && (s === cnm || sC === cnmC || s === `user-${cnmC}`);
+  return matchesId || matchesName;
+}
+
+export function getPlayerEditMode(
+  user: { id?: string; name?: string } | null | undefined,
+  editorUserIds?: string[] | null
+): PlayerEditMode {
+  if (!user || !Array.isArray(editorUserIds) || editorUserIds.length === 0) return 'spectator';
+
+  let isSelf = false;
+  for (const entry of editorUserIds) {
+    if (!entry) continue;
+    const raw = String(entry).trim();
+    if (!raw) continue;
+    if (raw.toLowerCase().startsWith(SELF_EDITOR_PREFIX)) {
+      const inner = raw.slice(SELF_EDITOR_PREFIX.length);
+      if (matchesUserEntry(inner, user)) {
+        isSelf = true;
+      }
+    } else if (matchesUserEntry(raw, user)) {
+      return 'editor';
+    }
+  }
+  return isSelf ? 'self' : 'spectator';
+}
+
+export function setUserEditModeInList(
+  editorUserIds: string[],
+  user: { id: string; name?: string | null },
+  mode: PlayerEditMode
+): string[] {
+  const cleaned = (Array.isArray(editorUserIds) ? editorUserIds : []).filter((entry) => {
+    if (!entry) return false;
+    const raw = String(entry).trim();
+    const inner = raw.toLowerCase().startsWith(SELF_EDITOR_PREFIX)
+      ? raw.slice(SELF_EDITOR_PREFIX.length)
+      : raw;
+    return !matchesUserEntry(inner, { id: user.id, name: user.name || undefined });
+  });
+
+  if (mode === 'spectator') return cleaned;
+
+  const prefix = mode === 'self' ? SELF_EDITOR_PREFIX : '';
+  const additions = [
+    `${prefix}${user.id}`,
+    ...(user.name && user.name !== user.id ? [`${prefix}${user.name}`] : []),
+  ];
+  return [...cleaned, ...additions];
+}
+
+export function isCharacterOwnedByUser(
+  npc: NPC | null | undefined,
+  user: { id?: string; name?: string } | null | undefined
+): boolean {
+  if (!npc || !user || npc.characterType !== 'player') return false;
+
+  const uId = String(user.id || '').toLowerCase().trim();
+  const uCleanId = uId.replace(/^user-/, '');
+  const uName = String(user.name || '').toLowerCase().trim();
+
+  const charUserId = String(npc.userId || '').toLowerCase().trim();
+  const charCleanUserId = charUserId.replace(/^user-/, '');
+  const charOwnerId = String((npc as any).ownerId || '').toLowerCase().trim();
+  const charCleanOwnerId = charOwnerId.replace(/^user-/, '');
+
+  if (charUserId || charOwnerId) {
+    if (uId && (charUserId === uId || charOwnerId === uId)) return true;
+    if (uCleanId && (charCleanUserId === uCleanId || charCleanOwnerId === uCleanId)) return true;
+    return false;
+  }
+
+  const charPlayerName = String(npc.playerName || '').toLowerCase().trim();
+  if (uName && charPlayerName && charPlayerName === uName) return true;
+
+  return false;
+}

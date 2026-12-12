@@ -37,7 +37,8 @@ function openLeaf(prefix, icon, find, label) {
 function buildMenu() {
   /** @type {any[]} */
   var items = [
-    { id: 'mesa', label: 'Mesa de RPG', icon: ICON.mesa, route: true }
+    { id: 'mesa', label: 'Mesa de RPG', icon: ICON.mesa, route: true },
+    { id: 'financeiro', label: 'Financeiro', icon: ICON.coins, route: true }
   ];
 
   // Nova aba Tabuleiro oficial (apenas Mestre para configurar/oficina)

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { UserAccount, NPC } from '../types/rpg';
 import { hubConfirm } from '../utils/hubDialog';
+import { getPlayerEditMode, PlayerEditMode } from '../utils/mesaPermissions';
 import { NpcAvatar } from './NpcAvatar';
 import { useOnlinePlayerNames } from '../hooks/useOnlinePresence';
 import {
@@ -23,6 +24,7 @@ interface PlayerPermissionsModalProps {
   users: UserAccount[];
   editorUserIds: string[];
   onTogglePermission: (userId: string) => void;
+  onSetPermissionMode?: (userId: string, mode: PlayerEditMode) => void;
   onSetAllPermissions: (allow: boolean) => void;
   characters?: NPC[];
   onLinkCharacter?: (characterId: string, userId: string | null) => void;
@@ -40,6 +42,7 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
   users,
   editorUserIds,
   onTogglePermission,
+  onSetPermissionMode,
   onSetAllPermissions,
   characters = [],
   onLinkCharacter,
@@ -704,16 +707,22 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
               </div>
             ) : (
               filteredPlayers.map((u) => {
-                const isAllowed = editorUserIds.some((x) => {
-                  if (!x) return false;
-                  const s = String(x).toLowerCase().trim();
-                  const uid = String(u.id || '').toLowerCase().trim();
-                  const unm = String(u.name || '').toLowerCase().trim();
-                  return s === uid || s === unm || s.replace(/^user-/, '') === uid.replace(/^user-/, '') || s.replace(/^user-/, '') === unm;
-                });
+                const mode = getPlayerEditMode(u, editorUserIds);
+                const isEditorMode = mode === 'editor';
+                const isSelfMode = mode === 'self';
+                const isSpectatorMode = mode === 'spectator';
                 const initials = (u.name || '?').slice(0, 2).toUpperCase();
                 const isOnline = isUserOnline(u.name);
                 const userChars = getCharactersForUser(u);
+
+                const applyMode = (nextMode: PlayerEditMode) => {
+                  if (nextMode === mode) return;
+                  if (onSetPermissionMode) {
+                    onSetPermissionMode(u.id, nextMode);
+                  } else if (nextMode === 'editor' || (nextMode === 'spectator' && isEditorMode)) {
+                    onTogglePermission(u.id);
+                  }
+                };
 
                 return (
                   <div
@@ -722,8 +731,16 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
                       padding: '5px 12px',
                       minHeight: '38px',
                       borderRadius: '8px',
-                      border: isAllowed ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid #1e293b',
-                      background: isAllowed ? 'rgba(6, 78, 59, 0.15)' : 'rgba(2, 6, 23, 0.6)',
+                      border: isEditorMode
+                        ? '1px solid rgba(16, 185, 129, 0.4)'
+                        : isSelfMode
+                        ? '1px solid rgba(56, 189, 248, 0.4)'
+                        : '1px solid #1e293b',
+                      background: isEditorMode
+                        ? 'rgba(6, 78, 59, 0.15)'
+                        : isSelfMode
+                        ? 'rgba(12, 74, 110, 0.18)'
+                        : 'rgba(2, 6, 23, 0.6)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -746,9 +763,17 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
                           fontWeight: 'bold',
                           fontSize: '10px',
                           flexShrink: 0,
-                          background: isAllowed ? 'rgba(16, 185, 129, 0.2)' : '#1e293b',
-                          color: isAllowed ? '#6ee7b7' : '#94a3b8',
-                          border: isAllowed ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid #334155',
+                          background: isEditorMode
+                            ? 'rgba(16, 185, 129, 0.2)'
+                            : isSelfMode
+                            ? 'rgba(56, 189, 248, 0.2)'
+                            : '#1e293b',
+                          color: isEditorMode ? '#6ee7b7' : isSelfMode ? '#7dd3fc' : '#94a3b8',
+                          border: isEditorMode
+                            ? '1px solid rgba(16, 185, 129, 0.4)'
+                            : isSelfMode
+                            ? '1px solid rgba(56, 189, 248, 0.4)'
+                            : '1px solid #334155',
                         }}
                       >
                         {initials}
@@ -814,7 +839,7 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
                         )}
 
                         {/* Badge de Modo */}
-                        {isAllowed ? (
+                        {isEditorMode ? (
                           <span
                             style={{
                               display: 'inline-flex',
@@ -833,6 +858,27 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
                           >
                             <ShieldCheck size={10} style={{ flexShrink: 0 }} />
                             Modo Editor
+                          </span>
+                        ) : isSelfMode ? (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              fontSize: '10px',
+                              fontWeight: 600,
+                              color: '#38bdf8',
+                              background: 'rgba(12, 74, 110, 0.5)',
+                              border: '1px solid rgba(56, 189, 248, 0.4)',
+                              padding: '1px 5px',
+                              borderRadius: '4px',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
+                            }}
+                            title="Pode editar apenas o(s) próprio(s) personagem(ns) vinculado(s)"
+                          >
+                            <UserCheck size={10} style={{ flexShrink: 0 }} />
+                            Modo Autoedição
                           </span>
                         ) : (
                           <span
@@ -858,7 +904,7 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Botões Segmentados: Espectador vs Editor (Apenas eles trocam o status) */}
+                    {/* Botões Segmentados: Espectador | Autoedição | Editor */}
                     <div
                       style={{
                         display: 'flex',
@@ -873,20 +919,19 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
                     >
                       <button
                         type="button"
-                        onClick={() => {
-                          if (isAllowed) onTogglePermission(u.id);
-                        }}
+                        onClick={() => applyMode('spectator')}
+                        title="Somente leitura na Mesa"
                         style={{
                           padding: '3px 8px',
                           borderRadius: '4px',
                           fontSize: '10px',
-                          fontWeight: !isAllowed ? 'bold' : 500,
+                          fontWeight: isSpectatorMode ? 'bold' : 500,
                           display: 'flex',
                           alignItems: 'center',
                           gap: '3px',
-                          background: !isAllowed ? '#1e293b' : 'transparent',
-                          color: !isAllowed ? '#f1f5f9' : '#64748b',
-                          border: !isAllowed ? '1px solid #334155' : '1px solid transparent',
+                          background: isSpectatorMode ? '#1e293b' : 'transparent',
+                          color: isSpectatorMode ? '#f1f5f9' : '#64748b',
+                          border: isSpectatorMode ? '1px solid #334155' : '1px solid transparent',
                           cursor: 'pointer',
                         }}
                       >
@@ -895,22 +940,43 @@ export const PlayerPermissionsModal: React.FC<PlayerPermissionsModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (!isAllowed) onTogglePermission(u.id);
-                        }}
+                        onClick={() => applyMode('self')}
+                        title="Edita apenas o(s) próprio(s) personagem(ns) vinculado(s)"
                         style={{
                           padding: '3px 8px',
                           borderRadius: '4px',
                           fontSize: '10px',
-                          fontWeight: isAllowed ? 'bold' : 500,
+                          fontWeight: isSelfMode ? 'bold' : 500,
                           display: 'flex',
                           alignItems: 'center',
                           gap: '3px',
-                          background: isAllowed ? '#059669' : 'transparent',
-                          color: isAllowed ? '#ffffff' : '#64748b',
-                          border: isAllowed ? '1px solid #34d399' : '1px solid transparent',
+                          background: isSelfMode ? '#0284c7' : 'transparent',
+                          color: isSelfMode ? '#ffffff' : '#64748b',
+                          border: isSelfMode ? '1px solid #38bdf8' : '1px solid transparent',
                           cursor: 'pointer',
-                          boxShadow: isAllowed ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
+                          boxShadow: isSelfMode ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
+                        }}
+                      >
+                        <UserCheck size={11} strokeWidth={2.3} />
+                        <span>Autoedição</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyMode('editor')}
+                        title="Pode editar todos os personagens e controles liberados"
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          fontSize: '10px',
+                          fontWeight: isEditorMode ? 'bold' : 500,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '3px',
+                          background: isEditorMode ? '#059669' : 'transparent',
+                          color: isEditorMode ? '#ffffff' : '#64748b',
+                          border: isEditorMode ? '1px solid #34d399' : '1px solid transparent',
+                          cursor: 'pointer',
+                          boxShadow: isEditorMode ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
                         }}
                       >
                         <Check size={11} strokeWidth={2.5} />
