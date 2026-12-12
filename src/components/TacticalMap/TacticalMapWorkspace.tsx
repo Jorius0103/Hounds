@@ -764,16 +764,6 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
     });
   }, []);
 
-  // Quando troca de mapa ou carrega imagem, inicia colado no canto superior esquerdo com suspiro mediano
-  const currentMapKey = `${tacticalState.backgroundKey}_${tacticalState.customImageUrl || ''}`;
-  const prevMapRef = useRef(currentMapKey);
-  useEffect(() => {
-    if (prevMapRef.current !== currentMapKey) {
-      prevMapRef.current = currentMapKey;
-      updateViewport({ zoom: 1, panX: DEFAULT_PAN_X, panY: DEFAULT_PAN_Y });
-    }
-  }, [currentMapKey, updateViewport]);
-
   // Imagem base entra com o tamanho e proporção 100% originais (sem distorção de escala)
   const mapX = 0;
   const mapY = 0;
@@ -791,6 +781,19 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
       : 1400;
   const mapW = baseW;
   const mapH = baseH;
+
+  // Sempre que entrar no Tabuleiro ou trocar de mapa, mostra o mapa em 100% e centralizado
+  const currentMapKey = `${tacticalState.backgroundKey}_${tacticalState.customImageUrl || ''}_${baseW}x${baseH}`;
+  const centeredMapKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (containerSize.width <= 0 || containerSize.height <= 0) return;
+    if (centeredMapKeyRef.current !== currentMapKey) {
+      centeredMapKeyRef.current = currentMapKey;
+      const centeredPanX = Math.round((containerSize.width - baseW) / 2);
+      const centeredPanY = Math.round((containerSize.height - baseH) / 2);
+      updateViewport({ zoom: 1, panX: centeredPanX, panY: centeredPanY });
+    }
+  }, [currentMapKey, containerSize.width, containerSize.height, baseW, baseH, updateViewport]);
 
   // Dimensões do grid hexagonal calibradas exatamente para o tamanho da imagem (nem falta nem sobra)
   const hexSize = clampHexSize(tacticalState?.hexSize);
@@ -3377,32 +3380,34 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
             isPlayerView={isPlayerView}
           />
 
-          {/* CAMADA 2: GRADE TÁTICA HEXAGONAL - COBRE TODA A IMAGEM (1 ÚNICO ELEMENTO PATH ULTRARRÁPIDO) */}
-          <g id="tactical-hex-grid" clipPath="url(#map-image-bounds)" pointerEvents="none">
-            <path
-              d={hexGridPath}
-              fill="none"
-              stroke={tacticalState.gridColor || '#cbd5e1'}
-              strokeWidth={1}
-              strokeOpacity={tacticalState.gridOpacity ?? 0.28}
-            />
-            {/* Hexágono em destaque onde o mouse está posicionado (renderizado sob demanda) */}
-            {hoveredHex && (
-              <polygon
-                points={getHexPointsString(
-                  {
-                    x: mapX + getHexCenter(hoveredHex.col, hoveredHex.row, hexSize).x,
-                    y: mapY + getHexCenter(hoveredHex.col, hoveredHex.row, hexSize).y,
-                  },
-                  hexSize
-                )}
-                fill="rgba(245, 158, 11, 0.16)"
-                stroke="#f59e0b"
-                strokeWidth={1.5}
-                strokeOpacity={0.75}
+          {/* CAMADA 2: GRADE TÁTICA HEXAGONAL - OCULTA QUANDO gridOpacity === 0 (EX: SEM COMBATE) */}
+          {(tacticalState.gridOpacity ?? 0.28) > 0 && (
+            <g id="tactical-hex-grid" clipPath="url(#map-image-bounds)" pointerEvents="none">
+              <path
+                d={hexGridPath}
+                fill="none"
+                stroke={tacticalState.gridColor || '#cbd5e1'}
+                strokeWidth={1}
+                strokeOpacity={tacticalState.gridOpacity ?? 0.28}
               />
-            )}
-          </g>
+              {/* Hexágono em destaque onde o mouse está posicionado (renderizado sob demanda) */}
+              {hoveredHex && (
+                <polygon
+                  points={getHexPointsString(
+                    {
+                      x: mapX + getHexCenter(hoveredHex.col, hoveredHex.row, hexSize).x,
+                      y: mapY + getHexCenter(hoveredHex.col, hoveredHex.row, hexSize).y,
+                    },
+                    hexSize
+                  )}
+                  fill="rgba(245, 158, 11, 0.16)"
+                  stroke="#f59e0b"
+                  strokeWidth={1.5}
+                  strokeOpacity={0.75}
+                />
+              )}
+            </g>
+          )}
 
           {/* CAMADA 6.5: AURAS DOS TOKENS (MEDIDAS EM JARDAS - ANDAM JUNTO COM O TOKEN) */}
           <g id="tactical-token-auras" pointerEvents="none">
@@ -4248,27 +4253,48 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
                         ? `${safeTitle}${!isPublic ? ' (Apenas Mestre)' : ''} — Clique para ver/editar • Arraste para mover`
                         : `${safeTitle} — Clique para ver detalhes`}
                     </title>
-                    {/* Sombra na base do pin */}
-                    <ellipse cx="0" cy="1" rx="6" ry="2.5" fill="rgba(2, 6, 23, 0.55)" />
-                    {/* Corpo do Pin em gota (ponta exatamente em 0,0) */}
-                    <path
-                      d="M 0 0 C -5.5 -6.5 -10.5 -11.5 -10.5 -17.5 A 10.5 10.5 0 1 1 10.5 -17.5 C 10.5 -11.5 5.5 -6.5 0 0 Z"
-                      fill={pinColor}
-                      stroke={isSelected ? '#ffffff' : '#020617'}
-                      strokeWidth={isSelected ? 2 : 1.5}
-                      strokeDasharray={!isPublic ? '3,2' : undefined}
+                    {/* Sombra discreta na ponta do alfinete */}
+                    <ellipse cx="0" cy="0.5" rx="3.2" ry="1.3" fill="rgba(2, 6, 23, 0.55)" />
+                    {/* Haste fina metálica do alfinete (ponta exatamente em 0,0) */}
+                    <line
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="-15.5"
+                      stroke="#020617"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
                     />
-                    {/* Miolo do pin */}
+                    <line
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="-15.5"
+                      stroke="#e2e8f0"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                    />
+                    {/* Cabeça redonda do alfinete */}
                     <circle
                       cx="0"
-                      cy="-17.5"
-                      r="3.8"
-                      fill={!isPublic ? '#0f172a' : '#ffffff'}
-                      fillOpacity={!isPublic ? 0.85 : 0.95}
+                      cy="-19"
+                      r={isSelected ? 6 : 5}
+                      fill={pinColor}
+                      stroke={isSelected ? '#ffffff' : '#020617'}
+                      strokeWidth={isSelected ? 1.8 : 1.2}
+                      strokeDasharray={!isPublic ? '2.5,1.5' : undefined}
                     />
-                    {/* Etiqueta compacta acima do pin */}
+                    {/* Brilho sutil na cabeça do alfinete */}
+                    <circle
+                      cx="-1.6"
+                      cy="-20.7"
+                      r="1.35"
+                      fill={!isPublic ? '#0f172a' : '#ffffff'}
+                      fillOpacity={!isPublic ? 0.65 : 0.6}
+                    />
+                    {/* Etiqueta compacta acima do alfinete */}
                     {displayTitle && (
-                      <g transform="translate(0, -37)">
+                      <g transform="translate(0, -34)">
                         <rect
                           x={-pillWidth / 2}
                           y="-9"

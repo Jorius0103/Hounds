@@ -940,9 +940,9 @@ export default function App() {
             customImageUrl: 'imagens/mapa-grima.jpg',
             mapImageWidth: raw?.mapImageWidth ?? 1600,
             mapImageHeight: raw?.mapImageHeight ?? 1200,
-            gridOpacity: raw?.gridOpacity ?? 0,
           }
         : {}),
+      ...(isNoCombat ? { gridOpacity: 0 } : {}),
       tokens: Array.isArray(raw?.tokens) ? raw.tokens : [],
       props: Array.isArray(raw?.props) ? raw.props : [],
       walls: Array.isArray(raw?.walls) ? raw.walls : [],
