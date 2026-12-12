@@ -3260,11 +3260,75 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
       )}
 
       {/* 4. CANVAS / SVG ENGINE PRINCIPAL */}
+      <div
+        className="relative w-full h-full flex-1 overflow-hidden"
+        style={{ backgroundColor: '#090d16' }}
+      >
+        {/* Imagem de fundo em <img> nativo redimensionado por zoom (evita rasterização/blur do SVG <image> sob scale()) */}
+        {mapBackgroundSrc && (() => {
+          const rot = (((tacticalState.mapRotation || 0) % 360) + 360) % 360;
+          let imgW = mapW * zoom;
+          let imgH = mapH * zoom;
+          let imgTransform = `translate3d(${panX + mapX * zoom}px, ${panY + mapY * zoom}px, 0)`;
+
+          if (rot === 90) {
+            imgW = mapH * zoom;
+            imgH = mapW * zoom;
+            imgTransform = `translate3d(${panX + (mapX + mapW) * zoom}px, ${panY + mapY * zoom}px, 0) rotate(90deg)`;
+          } else if (rot === 180) {
+            imgW = mapW * zoom;
+            imgH = mapH * zoom;
+            imgTransform = `translate3d(${panX + (mapX + mapW) * zoom}px, ${panY + (mapY + mapH) * zoom}px, 0) rotate(180deg)`;
+          } else if (rot === 270) {
+            imgW = mapH * zoom;
+            imgH = mapW * zoom;
+            imgTransform = `translate3d(${panX + mapX * zoom}px, ${panY + (mapY + mapH) * zoom}px, 0) rotate(270deg)`;
+          }
+
+          return (
+            <img
+              id="map-background"
+              src={mapBackgroundSrc}
+              alt=""
+              draggable={false}
+              decoding="async"
+              onDragStart={(e) => e.preventDefault()}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth && img.naturalHeight) {
+                  if (!tacticalState.mapImageWidth || !tacticalState.mapImageHeight) {
+                    onUpdateTacticalState({
+                      mapImageWidth: img.naturalWidth,
+                      mapImageHeight: img.naturalHeight,
+                    });
+                  }
+                }
+              }}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: `${imgW}px`,
+                height: `${imgH}px`,
+                maxWidth: 'none',
+                maxHeight: 'none',
+                objectFit: 'contain',
+                transform: imgTransform,
+                transformOrigin: '0 0',
+                pointerEvents: 'none',
+                userSelect: 'none',
+                display: 'block',
+                opacity: 1,
+              }}
+            />
+          );
+        })()}
+
       <svg
         ref={svgRef}
-        className="w-full h-full flex-1"
+        className="relative z-[1] w-full h-full block"
         style={{
-          backgroundColor: '#090d16',
+          backgroundColor: 'transparent',
         }}
       >
         <defs>
@@ -3407,33 +3471,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
 
             return (
               <g id="tactical-map-layer">
-                {mapBackgroundSrc ? (
-                  <g transform={bgTransform}>
-                    <image
-                      id="map-background"
-                      href={mapBackgroundSrc}
-                      x={0}
-                      y={0}
-                      width={bgW}
-                      height={bgH}
-                      preserveAspectRatio="xMidYMid meet"
-                      opacity={isMapActive ? "1" : "0.95"}
-                      onDragStart={(e) => e.preventDefault()}
-                      style={{ userSelect: 'none', pointerEvents: isMapActive ? 'auto' : 'none' }}
-                      onLoad={(e) => {
-                        const img = e.currentTarget as unknown as HTMLImageElement;
-                        if (img.naturalWidth && img.naturalHeight) {
-                          if (!tacticalState.mapImageWidth || !tacticalState.mapImageHeight) {
-                            onUpdateTacticalState({
-                              mapImageWidth: img.naturalWidth,
-                              mapImageHeight: img.naturalHeight,
-                            });
-                          }
-                        }
-                      }}
-                    />
-                  </g>
-                ) : (
+                {!mapBackgroundSrc && (
                   <g transform={bgTransform}>
                     <TacticalIllustrativePresets
                       backgroundKey={tacticalState.backgroundKey}
@@ -4694,6 +4732,7 @@ export const TacticalMapWorkspace: React.FC<TacticalMapWorkspaceProps> = React.m
 
         </g>
       </svg>
+      </div>
 
       {/* MENU DE CONTEXTO DO TOKEN (BOTÃO DIREITO: DADOS, MANOBRA, AURA E LANÇAR DANO) */}
       {contextMenu && (() => {
