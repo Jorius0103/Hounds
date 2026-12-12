@@ -760,6 +760,11 @@ var MesaSync = (function () {
             push({ type: 'RULER_PREVIEW', preview: m.preview, clientId: m.clientId || m.preview.clientId, timestamp: m.ts || Date.now() });
           }
         });
+        rt().on('mesa-map-ping', function (m) {
+          if (m && m.ping && shown()) {
+            push({ type: 'MAP_PING', ping: m.ping, clientId: m.clientId || m.ping.clientId, timestamp: m.ts || Date.now() });
+          }
+        });
         var lastPresenceSent = 0;
         var sendHubPresence = function () {
           if (!isTabVisible() || !isMesaRoute()) return;
@@ -834,6 +839,10 @@ var MesaSync = (function () {
       }
       if (m.type === 'RULER_PREVIEW' && m.preview) {
         if (rt()) rt().send('mesa-ruler-preview', { preview: m.preview, clientId: m.clientId || m.preview.clientId, ts: m.timestamp || Date.now() });
+        return;
+      }
+      if (m.type === 'MAP_PING' && m.ping) {
+        if (rt()) rt().send('mesa-map-ping', { ping: m.ping, clientId: m.clientId || m.ping.clientId, ts: m.timestamp || Date.now() });
         return;
       }
       if (m.type === 'SYNC_ROUND' && m.combatId) {
