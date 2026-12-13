@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Combat, UserRole, MesaRole, NPC, ActionLogEntry } from '../types/rpg';
-import { filterVisibleLogEntries } from '../utils/mesaPermissions';
+import { filterVisibleLogEntries, resolveLogAuthorName } from '../utils/mesaPermissions';
 import { CombatLogCard } from './CombatLogCard';
 import { DetailedLogModal } from './DetailedLogModal';
 import { ScrollText, Search, X, SlidersHorizontal, Maximize2, PanelRightClose, ChevronRight } from 'lucide-react';
@@ -145,7 +145,9 @@ export const GeneralCombatLog: React.FC<GeneralCombatLogProps> = ({
         const matchesDmgType = entry.damageType?.toLowerCase().includes(query);
         const matchesAttacker = entry.attackerName?.toLowerCase().includes(query);
         const matchesComment = entry.comment?.toLowerCase().includes(query);
+        const resolvedAuthor = resolveLogAuthorName(entry);
         const matchesAuthor =
+          resolvedAuthor.toLowerCase().includes(query) ||
           entry.authorName?.toLowerCase().includes(query) ||
           entry.author?.toLowerCase().includes(query);
         if (

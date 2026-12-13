@@ -3,6 +3,7 @@ import {
   canSeeMasterSecrets,
   filterVisibleLogEntries,
   findVisibleRulerTargetToken,
+  resolveLogAuthorName,
 } from '../mesaPermissions';
 import { getHexCenter } from '../tacticalMath';
 import type { Combat, NPC, UserAccount } from '../../types/rpg';
@@ -509,5 +510,101 @@ describe('mesaPermissions — Sanitização real na fronteira de transmissão do
     expect(JSON.stringify(usersWithPasswords)).toBe(usersSnapshotBefore);
 
     onlineSyncService.disconnect();
+  });
+});
+
+describe('resolveLogAuthorName — Identificação obrigatória do usuário cadastrante', () => {
+  it('prioriza authorName explícito mesmo quando playerName do personagem é diferente', () => {
+    expect(
+      resolveLogAuthorName({
+        author: 'mestre',
+        authorName: 'Renato',
+        playerName: 'Leandro',
+        description: 'Dano aplicado',
+      })
+    ).toBe('Renato');
+  });
+
+  it('usa author nominal quando authorName não foi salvo (dados legados)', () => {
+    expect(
+      resolveLogAuthorName({
+        author: 'Leandro',
+        description: 'Ataque com espada',
+      })
+    ).toBe('Leandro');
+  });
+
+  it('extrai o nome da descrição "— por <Nome>" para lançamentos automáticos legados sem authorName', () => {
+    expect(
+      resolveLogAuthorName({
+        author: 'mestre',
+        description: 'PV: 12 → 10 — por Renato',
+      })
+    ).toBe('Renato');
+  });
+
+  it('aplica fallback de papel/jogador quando não há authorName nem nome na descrição', () => {
+    expect(resolveLogAuthorName({ author: 'mestre', description: 'Duplicado' })).toBe('Mestre');
+    expect(resolveLogAuthorName({ author: 'assistente', playerName: 'Carlos', description: 'Teste' })).toBe('Carlos');
+    expect(resolveLogAuthorName({ author: 'assistente', description: 'Teste' })).toBe('Jogador');
+  });
+
+  it('filterVisibleLogEntries garante authorName preenchido em todos os lançamentos retornados', () => {
+    const npc = makeNpc({
+      id: 'pc-author',
+      name: 'Aldric',
+      characterType: 'player',
+      playerName: 'Leandro',
+      isVisibleToPlayer: true,
+      history: [
+        {
+          id: 'log-no-author-name',
+          timestamp: '2026-12-12T22:00:00Z',
+          author: 'mestre',
+          type: 'note',
+          description: 'Duplicado a partir de Aldric',
+        },
+        {
+          id: 'log-explicit-author',
+          timestamp: '2026-12-12T22:01:00Z',
+          author: 'mestre',
+          authorName: 'Renato',
+          type: 'damage',
+          description: 'Dano no tronco',
+        },
+      ],
+    });
+
+    const entries = filterVisibleLogEntries({
+      activeCombat: {
+        id: 'c-author',
+        name: 'Teste',
+        createdAt: '2026-12-12T22:00:00Z',
+        npcs: [],
+        events: [
+          {
+            id: 'ev-passday',
+            timestamp: '2026-12-12T22:02:00Z',
+            author: 'mestre',
+            authorName: 'Renato',
+            type: 'item',
+            npcName: 'Passar o Dia',
+            itemName: 'Passar o Dia',
+            description: 'Passar 1 Dia (+1 Mana)',
+          },
+        ],
+      },
+      additionalCharacters: [npc],
+      currentUserRole: 'mestre',
+    });
+
+    expect(entries).toHaveLength(3);
+    for (const entry of entries) {
+      expect(typeof entry.authorName).toBe('string');
+      expect(entry.authorName.trim().length).toBeGreaterThan(0);
+    }
+    expect(entries.find((e) => e.id === 'log-no-author-name')?.authorName).toBe('Mestre');
+    expect(entries.find((e) => e.id === 'log-explicit-author')?.authorName).toBe('Renato');
+    expect(entries.find((e) => e.id === 'ev-passday')?.authorName).toBe('Renato');
   });
 });

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ActionLogEntry, MesaRole, Combat } from '../types/rpg';
+import { resolveLogAuthorName } from '../utils/mesaPermissions';
 import { CombatLogCard } from './CombatLogCard';
 import { ConfirmModal } from './ConfirmModal';
 import {
@@ -15,6 +16,7 @@ import {
   Filter,
   Dices,
   Activity,
+  User,
   Users,
   ChevronLeft,
   ChevronRight,
@@ -194,7 +196,9 @@ export const DetailedLogModal: React.FC<DetailedLogModalProps> = ({
         const matchesDmgType = entry.damageType?.toLowerCase().includes(q);
         const matchesAttacker = entry.attackerName?.toLowerCase().includes(q);
         const matchesComment = entry.comment?.toLowerCase().includes(q);
+        const resolvedAuthor = resolveLogAuthorName(entry);
         const matchesAuthor =
+          resolvedAuthor.toLowerCase().includes(q) ||
           entry.authorName?.toLowerCase().includes(q) ||
           entry.author?.toLowerCase().includes(q);
 
@@ -244,7 +248,7 @@ export const DetailedLogModal: React.FC<DetailedLogModalProps> = ({
           const roundText = entry.round !== undefined ? `[Rodada ${entry.round}]` : '[Sem rodada]';
           const dt = getEntryDateTime(entry);
           const timeText = `[${dt.full}]`;
-          const author = entry.authorName || entry.author || 'Mesa';
+          const author = resolveLogAuthorName(entry);
           const target = entry.npcName || 'Geral';
           const type = entry.type === 'roll' ? 'ROLAGEM' : 'STATUS/AÇÃO';
           const desc = entry.description || entry.typeBadge?.label || '';
@@ -278,7 +282,7 @@ export const DetailedLogModal: React.FC<DetailedLogModalProps> = ({
           border: '1px solid rgba(245, 158, 11, 0.4)',
           boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.9)',
         }}
-        className="w-full max-w-5xl h-[92vh] max-h-[920px] rounded-2xl flex flex-col overflow-hidden text-slate-200 relative"
+        className="w-full max-w-6xl h-[92vh] max-h-[920px] rounded-2xl flex flex-col overflow-hidden text-slate-200 relative"
       >
         {/* Cabeçalho */}
         <div
@@ -642,6 +646,7 @@ export const DetailedLogModal: React.FC<DetailedLogModalProps> = ({
                     <tr className="border-b border-slate-800 bg-slate-950/80 text-slate-400 text-[11px] font-bold uppercase">
                       <th className="py-2.5 px-3 text-center w-20">Rodada</th>
                       <th className="py-2.5 px-3 whitespace-nowrap min-w-[130px]">Dia e Hora</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Usuário</th>
                       <th className="py-2.5 px-3">Combatente / Alvo</th>
                       <th className="py-2.5 px-3">Tipo</th>
                       <th className="py-2.5 px-3">Descrição / Efeito</th>
@@ -659,6 +664,7 @@ export const DetailedLogModal: React.FC<DetailedLogModalProps> = ({
                         (entry.description && entry.description.startsWith('Passar '));
                       const dt = getEntryDateTime(entry);
                       const rNum = entry.round !== undefined ? entry.round : 0;
+                      const registeredBy = resolveLogAuthorName(entry);
                       return (
                         <tr key={entry.id} className="hover:bg-slate-800/40 transition-colors">
                           {/* Coluna 1: Rodada */}
@@ -677,7 +683,25 @@ export const DetailedLogModal: React.FC<DetailedLogModalProps> = ({
                             <div className="text-slate-400 text-[10px]">{dt.timeStr}</div>
                           </td>
 
-                          {/* Coluna 3: Combatente / Alvo */}
+                          {/* Coluna 3: Usuário Cadastrante */}
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 bg-slate-950/70 border border-slate-800 px-2 py-0.5 rounded-md max-w-[150px] truncate"
+                              title={`Cadastrado por: ${registeredBy}`}
+                            >
+                              <User
+                                size={11}
+                                className={
+                                  entry.author === 'mestre'
+                                    ? 'text-amber-400 shrink-0'
+                                    : 'text-cyan-400 shrink-0'
+                                }
+                              />
+                              <span className="truncate">{registeredBy}</span>
+                            </span>
+                          </td>
+
+                          {/* Coluna 4: Combatente / Alvo */}
                           <td className="py-2.5 px-3 whitespace-nowrap">
                             {isPassDay ? (
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/80 text-amber-300 border border-amber-800/70 inline-flex items-center gap-1">

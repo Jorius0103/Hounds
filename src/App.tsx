@@ -3249,6 +3249,17 @@ export default function App() {
     setIsHomeScreen(false);
   };
 
+  // Resolve de forma padronizada o papel e nome do usuário cadastrante para qualquer lançamento de log
+  const getCurrentAuthorInfo = (explicitAuthorName?: string, explicitAuthor?: string) => {
+    const user = currentUserRef.current || currentUser;
+    const isMestreRole = user ? user.role === 'mestre' : isMaster;
+    const author = explicitAuthor || (isMestreRole ? 'mestre' : 'assistente');
+    const explicit = typeof explicitAuthorName === 'string' ? explicitAuthorName.trim() : '';
+    const userName = typeof user?.name === 'string' ? user.name.trim() : '';
+    const authorName = explicit || userName || (author === 'mestre' ? 'Mestre' : 'Jogador');
+    return { author, authorName };
+  };
+
   // Passar o Dia: recarrega +N de mana para os itens de mana selecionados dos personagens conforme dias passados
   const handleConfirmPassDay = (selectedByChar: { [charId: string]: string[] }, days: number = 1) => {
     let anyUpdated = false;
@@ -3303,13 +3314,14 @@ export default function App() {
       const descText = summaryDetails.length > 0
         ? `Passar ${dayLabel} (+${effectiveDays} Mana): ${summaryDetails.join(' | ')}.`
         : `Passar ${dayLabel} (+${effectiveDays} Mana): Recursos de mana dos Personagens recuperados em +${effectiveDays} ponto(s).`;
+      const { author: passDayAuthor, authorName: passDayAuthorName } = getCurrentAuthorInfo();
       const logEntry: ActionLogEntry = {
         id: `passday-${now}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: timeStr,
         timestampMs: now,
         round: effectiveRound,
-        author: currentUser?.role === 'jogador' ? 'assistente' : 'mestre',
-        authorName: currentUser?.name || (currentUser?.role === 'jogador' ? 'Jogador' : 'Mestre'),
+        author: passDayAuthor,
+        authorName: passDayAuthorName,
         type: 'item',
         npcName: 'Passar o Dia',
         itemName: 'Passar o Dia',
@@ -3552,8 +3564,7 @@ export default function App() {
       if (!keys.length) return neu;
 
       const now = Date.now();
-      const author = currentUser?.role === 'mestre' ? 'mestre' : 'assistente';
-      const authorName = (currentUser && currentUser.name) || (currentUser && currentUser.role === 'mestre' ? 'Mestre' : 'Assistente');
+      const { author, authorName } = getCurrentAuthorInfo();
       const currentRound = effectiveRound;
       const combatId = activeCombat ? activeCombat.id : undefined;
 
@@ -3598,6 +3609,8 @@ export default function App() {
 
         const updatedEntry: ActionLogEntry = {
           ...lastEntry,
+          author: lastEntry.author || author,
+          authorName: authorName || lastEntry.authorName,
           timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
           timestampMs: now,
           description: d + (authorName ? ' — por ' + authorName : ''),
@@ -3808,15 +3821,20 @@ export default function App() {
     const existingNames = allCharacters.map((n: NPC) => n.name);
     const newIncrementalName = getNextIncrementalName(npc.name, existingNames);
 
+    const dupNow = Date.now();
+    const { author: dupAuthor, authorName: dupAuthorName } = getCurrentAuthorInfo();
     const duplicated: NPC = {
       ...npc,
       id: dupId,
       name: newIncrementalName,
       history: [
         {
-          id: `hist-${Date.now()}`,
-          timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          author: currentUser?.role === 'jogador' ? 'assistente' : 'mestre',
+          id: `hist-${dupNow}`,
+          timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          timestampMs: dupNow,
+          round: effectiveRound,
+          author: dupAuthor,
+          authorName: dupAuthorName,
           type: 'note',
           description: `Duplicado a partir de ${npc.name}`,
         },
@@ -4143,14 +4161,20 @@ export default function App() {
       : (logEntry.round !== undefined 
         ? logEntry.round 
         : effectiveRound);
+    const now = Date.now();
+    const { author: resolvedAuthor, authorName: resolvedAuthorName } = getCurrentAuthorInfo(
+      logEntry.authorName,
+      logEntry.author
+    );
     const entryWithId: ActionLogEntry = {
       ...logEntry,
       round: roundNumber,
-      authorName: logEntry.authorName || currentUser?.name,
-      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      author: resolvedAuthor,
+      authorName: resolvedAuthorName,
+      timestampMs: logEntry.timestampMs ?? now,
+      id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
     };
 
-    const now = Date.now();
     let updatedNpc: NPC | undefined;
 
     const applyDamageToLocations = (locs: NPC['armorLocations'] = []) => {
@@ -4372,11 +4396,17 @@ export default function App() {
     const stoneAfter = stone && manaStoneUsage ? Math.max(0, (stone.current ?? stone.max ?? 0) - manaStoneUsage.amount) : undefined;
     const isManaStoneSpent = Boolean(manaStoneUsage || logEntry.itemId || logEntry.itemBefore !== undefined);
 
+    const { author: resolvedAuthor, authorName: resolvedAuthorName } = getCurrentAuthorInfo(
+      logEntry.authorName,
+      logEntry.author
+    );
     const entryWithId: ActionLogEntry = {
       ...logEntry,
       round: roundNumber,
-      authorName: logEntry.authorName || currentUser?.name,
-      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      author: resolvedAuthor,
+      authorName: resolvedAuthorName,
+      timestampMs: logEntry.timestampMs ?? now,
+      id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
       ...(manaStoneUsage?.itemId ? { itemId: manaStoneUsage.itemId } : {}),
       ...(stone ? {
         itemName: logEntry.itemName || stone.name,
@@ -4580,13 +4610,15 @@ export default function App() {
         if (changed) {
           const removedName = n.activeSpells?.find((s) => s.id === spellId)?.spellName ||
             n.affectedSpells?.find((s) => s.id === spellId)?.spellName || 'Magia';
+          const { author: spellAuthor, authorName: spellAuthorName } = getCurrentAuthorInfo();
           const spellLog: ActionLogEntry = {
             id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
             timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            author: currentUser?.role === 'mestre' ? 'mestre' : 'assistente',
-            authorName: currentUser?.name || (currentUser?.role === 'mestre' ? 'Mestre' : 'Assistente'),
+            timestampMs: now,
+            author: spellAuthor,
+            authorName: spellAuthorName,
             type: 'spell',
-            description: `Magia encerrada: ${removedName}${currentUser?.name ? ' — por ' + currentUser.name : ''}`,
+            description: `Magia encerrada: ${removedName}${spellAuthorName ? ' — por ' + spellAuthorName : ''}`,
             combatId: activeCombat?.id,
             round: effectiveRound,
           };
@@ -4643,14 +4675,20 @@ export default function App() {
       : (logEntry.round !== undefined 
         ? logEntry.round 
         : effectiveRound);
+    const now = Date.now();
+    const { author: resolvedAuthor, authorName: resolvedAuthorName } = getCurrentAuthorInfo(
+      logEntry.authorName,
+      logEntry.author
+    );
     const entryWithId: ActionLogEntry = {
       ...logEntry,
       round: roundNumber,
-      authorName: logEntry.authorName || currentUser?.name,
-      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      author: resolvedAuthor,
+      authorName: resolvedAuthorName,
+      timestampMs: logEntry.timestampMs ?? now,
+      id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
     };
 
-    const now = Date.now();
     let updatedNpc: NPC | undefined;
     const isPlayer = players.some((p) => p.id === npcId);
     if (isPlayer) {
@@ -4750,12 +4788,13 @@ export default function App() {
         ? `Rolou 1D6: [${rolls[0]}] = ${total}`
         : `Rolou ${diceCount}D${diceSides}: [${rolls.join(', ')}] = ${total}`;
 
+    const { author: rollAuthor, authorName: rollAuthorName } = getCurrentAuthorInfo();
     const newEntry: ActionLogEntry = {
       id: rollSharedId,
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       timestampMs: now,
-      author: isMestreUser ? 'mestre' : 'assistente',
-      authorName: currentUser?.name || (isMestreUser ? 'Mestre' : 'Jogador'),
+      author: rollAuthor,
+      authorName: rollAuthorName,
       type: 'roll',
       combatId: activeCombat?.id,
       round: roundNumber,

@@ -1,7 +1,8 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { ActionLogEntry, UserRole, MesaRole } from '../types/rpg';
+import { resolveLogAuthorName } from '../utils/mesaPermissions';
 import { NpcAvatar } from './NpcAvatar';
-import { Heart, Zap, Sparkles, Coffee, Shield, Target, FileText, Package, Trash2, AlertTriangle, RotateCcw, Dices, MessageSquare, Pencil, Check, X, Plus } from 'lucide-react';
+import { Heart, Zap, Sparkles, Coffee, Shield, Target, FileText, Package, Trash2, AlertTriangle, RotateCcw, Dices, MessageSquare, Pencil, Check, X, Plus, User } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 
 interface CombatLogCardProps {
@@ -283,14 +284,7 @@ export const CombatLogCard: React.FC<CombatLogCardProps> = ({
     (entry.description && entry.description.startsWith('Passar '));
 
   const isMasterRoll = entry.author === 'mestre' || entry.npcName === 'Mestre';
-  const rawAuthorOrPlayer =
-    entry.playerName ||
-    entry.authorName ||
-    (entry.author === 'assistente' ? (currentUserName || 'Jogador') : (entry.author === 'mestre' ? (currentUserName || 'Mestre') : undefined));
-  const authorOrPlayer =
-    rawAuthorOrPlayer && rawAuthorOrPlayer.trim().toLowerCase() !== (entry.npcName || '').trim().toLowerCase()
-      ? rawAuthorOrPlayer
-      : undefined;
+  const registeredBy = resolveLogAuthorName(entry);
 
   return (
     <div
@@ -309,11 +303,20 @@ export const CombatLogCard: React.FC<CombatLogCardProps> = ({
       {/* Header: NPC Identity, Type Badge, Author & Time */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          {showNpcInfo && (
+          {showNpcInfo ? (
             isPassDay ? (
-              <span className="text-[11px] font-bold text-amber-300 bg-amber-950/70 border border-amber-800/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0">
-                🌅 Passar o Dia
-              </span>
+              <div className="flex flex-col min-w-0 leading-tight">
+                <span className="text-[11px] font-bold text-amber-300 bg-amber-950/70 border border-amber-800/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 w-fit">
+                  🌅 Passar o Dia
+                </span>
+                <span
+                  className="text-[10px] text-slate-400 font-medium inline-flex items-center gap-1 truncate max-w-[140px] sm:max-w-[180px] mt-0.5"
+                  title={`Cadastrado por: ${registeredBy}`}
+                >
+                  <User size={9} className={entry.author === 'mestre' ? 'text-amber-400 shrink-0' : 'text-cyan-400 shrink-0'} />
+                  <span className="truncate">{registeredBy}</span>
+                </span>
+              </div>
             ) : (
               <div className="flex items-center gap-1.5 min-w-0">
                 {!isMasterRoll && (
@@ -331,17 +334,24 @@ export const CombatLogCard: React.FC<CombatLogCardProps> = ({
                   >
                     {entry.npcName || 'Mestre'}
                   </span>
-                  {authorOrPlayer && (
-                    <span
-                      className="text-[10px] text-slate-400 font-medium truncate max-w-[120px] sm:max-w-[160px]"
-                      title={authorOrPlayer}
-                    >
-                      {authorOrPlayer}
-                    </span>
-                  )}
+                  <span
+                    className="text-[10px] text-slate-400 font-medium inline-flex items-center gap-1 truncate max-w-[130px] sm:max-w-[170px]"
+                    title={`Cadastrado por: ${registeredBy}`}
+                  >
+                    <User size={9} className={entry.author === 'mestre' ? 'text-amber-400 shrink-0' : 'text-cyan-400 shrink-0'} />
+                    <span className="truncate">{registeredBy}</span>
+                  </span>
                 </div>
               </div>
             )
+          ) : (
+            <span
+              className="text-[10px] text-slate-400 font-medium inline-flex items-center gap-1 truncate max-w-[120px] shrink-0"
+              title={`Cadastrado por: ${registeredBy}`}
+            >
+              <User size={10} className={entry.author === 'mestre' ? 'text-amber-400 shrink-0' : 'text-cyan-400 shrink-0'} />
+              <span className="truncate">{registeredBy}</span>
+            </span>
           )}
 
           <span

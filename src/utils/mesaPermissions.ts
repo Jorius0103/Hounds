@@ -12,6 +12,48 @@ export function canSeeMasterSecrets(role: MesaRole): boolean {
 }
 
 /**
+ * Resolve o nome do usuário cadastrante de uma entrada de log.
+ * Prioriza `authorName`, depois um valor nominal em `author` (quando não é papel genérico),
+ * depois extração de "— por <Nome>" na descrição (dados legados), e por fim fallback de papel.
+ */
+export function resolveLogAuthorName(entry: Partial<ActionLogEntry> | null | undefined): string {
+  if (!entry) return 'Sistema';
+
+  const explicitName = typeof entry.authorName === 'string' ? entry.authorName.trim() : '';
+  if (explicitName) return explicitName;
+
+  const rawAuthor = typeof entry.author === 'string' ? entry.author.trim() : '';
+  const lowerAuthor = rawAuthor.toLowerCase();
+  if (
+    rawAuthor &&
+    lowerAuthor !== 'mestre' &&
+    lowerAuthor !== 'assistente' &&
+    lowerAuthor !== 'jogador'
+  ) {
+    return rawAuthor;
+  }
+
+  // Fallback legado: extrair "— por Nome" da descrição (ex: edições automáticas / magias)
+  if (typeof entry.description === 'string') {
+    const match = entry.description.match(/—\s*por\s+([^|.\n]+)$/i);
+    if (match && match[1]?.trim()) {
+      return match[1].trim();
+    }
+  }
+
+  if (lowerAuthor === 'mestre') return 'Mestre';
+  if (lowerAuthor === 'assistente' || lowerAuthor === 'jogador') {
+    const pName = typeof entry.playerName === 'string' ? entry.playerName.trim() : '';
+    return pName || 'Jogador';
+  }
+
+  const pName = typeof entry.playerName === 'string' ? entry.playerName.trim() : '';
+  if (pName) return pName;
+
+  return 'Mestre';
+}
+
+/**
  * Coleta e filtra as entradas de log visíveis para o papel atual ('mestre', 'jogador' ou 'visualizador').
  * Usada diretamente pelo GeneralCombatLog para garantir consistência de visibilidade.
  */
@@ -57,10 +99,12 @@ export function filterVisibleLogEntries(params: {
           comment = histEntry.comment;
         }
       }
+      const resolvedAuthorName = resolveLogAuthorName(ev);
       list.push({
         ...ev,
         comment,
-        npcName: ev.npcName || ev.authorName || 'Mestre',
+        authorName: resolvedAuthorName,
+        npcName: ev.npcName || resolvedAuthorName || 'Mestre',
         npcCharacterType: ev.npcCharacterType || 'npc',
       });
     }
@@ -87,8 +131,13 @@ export function filterVisibleLogEntries(params: {
 
       if (!seenIds.has(entry.id)) {
         seenIds.add(entry.id);
+        const resolvedAuthorName = resolveLogAuthorName({
+          ...entry,
+          playerName: entry.playerName || npc.playerName,
+        });
         list.push({
           ...entry,
+          authorName: resolvedAuthorName,
           npcId: npc.id,
           npcName: npc.name || 'Personagem',
           npcAvatar: npc.avatar,
@@ -98,8 +147,13 @@ export function filterVisibleLogEntries(params: {
         });
       } else {
         const existing = list.find((x) => x.id === entry.id);
-        if (existing && !existing.comment && entry.comment) {
-          existing.comment = entry.comment;
+        if (existing) {
+          if (!existing.comment && entry.comment) {
+            existing.comment = entry.comment;
+          }
+          if ((!existing.authorName || existing.authorName === 'Mestre' || existing.authorName === 'Jogador') && entry.authorName) {
+            existing.authorName = entry.authorName.trim();
+          }
         }
       }
     }
